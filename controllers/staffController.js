@@ -417,6 +417,21 @@ const updateStaff = async (req, res) => {
       runValidators: true
     }).populate('role', 'name permissions').populate('reportingManager', 'fullName staffId');
 
+    // Automatically sync photo and details to linked User account
+    if (staff.email) {
+      try {
+        const User = require('../models/User');
+        await User.findOneAndUpdate(
+          { email: staff.email.toLowerCase() },
+          {
+            ...(staff.photo ? { photo: staff.photo, avatar: staff.photo } : {}),
+            ...(staff.fullName ? { fullName: staff.fullName, name: staff.fullName } : {}),
+            ...(staff.schoolName ? { schoolName: staff.schoolName } : {})
+          }
+        );
+      } catch (_) {}
+    }
+
     return res.json({
       success: true,
       message: 'Staff member updated successfully',
