@@ -190,17 +190,17 @@ exports.suspendTenant = async (req, res) => {
   try {
     const tenant = await findTenantByIdOrCode(req.params.id);
     if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
-    tenant.status = tenant.status === 'Suspended' ? 'Active' : 'Suspended';
-    await tenant.save();
+    const nextStatus = tenant.status === 'Suspended' ? 'Active' : 'Suspended';
+    const updated = await Tenant.findByIdAndUpdate(tenant._id, { $set: { status: nextStatus } }, { new: true });
 
     try {
       await Branch.findOneAndUpdate(
         { $or: [{ branchName: tenant.schoolName }, { contactEmail: tenant.email }] },
-        { status: tenant.status }
+        { status: nextStatus }
       );
     } catch(e) {}
 
-    res.status(200).json({ success: true, data: tenant, message: `School status updated to ${tenant.status}` });
+    res.status(200).json({ success: true, data: updated, message: `School status updated to ${nextStatus}` });
   } catch (error) { res.status(400).json({ success: false, message: error.message }); }
 };
 
@@ -209,24 +209,36 @@ exports.updateTenant = async (req, res) => {
     const tenant = await findTenantByIdOrCode(req.params.id);
     if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
 
-    Object.assign(tenant, req.body);
-    await tenant.save();
+    const updateData = { ...req.body };
+    if (updateData.schoolCode) {
+      updateData.schoolCode = updateData.schoolCode.trim().toUpperCase();
+      updateData.shortCode = updateData.schoolCode.toLowerCase();
+    }
+    if (updateData.schoolName && !updateData.subdomain) {
+      updateData.subdomain = updateData.schoolName.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 15);
+    }
+
+    const updated = await Tenant.findByIdAndUpdate(
+      tenant._id,
+      { $set: updateData },
+      { new: true, runValidators: true }
+    );
 
     // Sync to branch
     try {
       await Branch.findOneAndUpdate(
         { $or: [{ branchName: tenant.schoolName }, { contactEmail: tenant.email }] },
         {
-          branchName: tenant.schoolName,
-          address: tenant.address,
-          contactPhone: tenant.phone,
-          status: tenant.status === 'Active' ? 'Active' : 'Suspended',
-          subscriptionPlan: tenant.plan?.includes('Enterprise') ? 'Enterprise' : (tenant.plan?.includes('Pro') ? 'Pro' : 'Basic')
+          branchName: updated.schoolName || tenant.schoolName,
+          address: updated.address,
+          contactPhone: updated.phone,
+          status: updated.status === 'Active' ? 'Active' : 'Suspended',
+          subscriptionPlan: updated.plan?.includes('Enterprise') ? 'Enterprise' : (updated.plan?.includes('Pro') ? 'Pro' : 'Basic')
         }
       );
     } catch(e) {}
 
-    res.status(200).json({ success: true, data: tenant });
+    res.status(200).json({ success: true, data: updated });
   } catch (error) { res.status(400).json({ success: false, message: error.message }); }
 };
 

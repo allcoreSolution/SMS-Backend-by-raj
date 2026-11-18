@@ -106,12 +106,11 @@ const osmSessionSchema = new mongoose.Schema({
   }
 });
 
-osmSessionSchema.pre('save', function (next) {
+osmSessionSchema.pre('save', function () {
   this.updatedAt = Date.now();
   if (this.questions && this.questions.length > 0) {
     this.totalMarks = this.questions.reduce((sum, q) => sum + (Number(q.maxMarks) || 0), 0);
   }
-  if (typeof next === 'function') next();
 });
 
 module.exports = mongoose.model('OSMSession', osmSessionSchema);
