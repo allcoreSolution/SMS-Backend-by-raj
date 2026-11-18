@@ -13,9 +13,8 @@ const payrollSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 // Pre-save hook to calculate net salary automatically
-payrollSchema.pre('save', function(next) {
-  this.netSalary = this.basicSalary + this.allowances - this.deductions;
-  next();
+payrollSchema.pre('save', function() {
+  this.netSalary = (this.basicSalary || 0) + (this.allowances || 0) - (this.deductions || 0);
 });
 
 module.exports = mongoose.model('Payroll', payrollSchema);

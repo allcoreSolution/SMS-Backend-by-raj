@@ -26,7 +26,7 @@ const tenantSchema = new mongoose.Schema({
   studentsCount: { type: Number, default: 0 } // Cache count
 }, { timestamps: true });
 
-tenantSchema.pre('save', function(next) {
+tenantSchema.pre('save', function() {
   if (!this.schoolCode) {
     const slug = (this.schoolName || 'SCH').trim().replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'SCH';
     const num = this._id ? this._id.toString().slice(-4).toUpperCase() : Math.floor(100 + Math.random() * 900);
@@ -38,7 +38,6 @@ tenantSchema.pre('save', function(next) {
   if (!this.subdomain) {
     this.subdomain = (this.schoolName || 'school').trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 15) || this.shortCode;
   }
-  next();
 });
 
 module.exports = mongoose.model('Tenant', tenantSchema);
