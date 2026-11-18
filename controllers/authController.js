@@ -40,9 +40,20 @@ const resolveSchoolForAuth = async (entityDoc) => {
 
   if (!sName) {
     try {
+      const activeTenant = await Tenant.findOne({ status: 'Active' });
+      if (activeTenant && activeTenant.schoolName) {
+        sName = activeTenant.schoolName;
+        sLogo = activeTenant.logoUrl;
+        sShort = activeTenant.subdomain || activeTenant.schoolName;
+      }
+    } catch (_) {}
+  }
+
+  if (!sName) {
+    try {
       const glob = await GlobalSetting.findOne({ key: 'school_profile' });
       if (glob && glob.value) {
-        sName = glob.value.schoolName || 'RAM INTERNATIONAL SCHOOL';
+        sName = glob.value.schoolName || 'All core';
         sLogo = glob.value.logoUrl || glob.value.logo || null;
         sShort = glob.value.shortName || 'Smart Campus';
       }
@@ -50,7 +61,7 @@ const resolveSchoolForAuth = async (entityDoc) => {
   }
 
   return {
-    name: (sName || 'School ERP').trim(),
+    name: (sName || 'All core').trim(),
     shortName: (sShort || 'Smart Campus').trim(),
     logo: sLogo || null
   };

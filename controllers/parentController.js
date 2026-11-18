@@ -50,18 +50,33 @@ const resolveSchoolForStudent = async (studentDoc) => {
   }
 
   if (!sName) {
-    const glob = await GlobalSetting.findOne({ key: 'school_profile' });
-    if (glob && glob.value) {
-      sName = glob.value.schoolName || 'RAM INTERNATIONAL SCHOOL';
-      sLogo = glob.value.logoUrl || glob.value.logo || null;
-      sShort = glob.value.shortName || 'Smart Campus';
-      sAddress = glob.value.address || '';
-    }
+    try {
+      const activeTenant = await Tenant.findOne({ status: 'Active' });
+      if (activeTenant && activeTenant.schoolName) {
+        sName = activeTenant.schoolName;
+        sLogo = activeTenant.logoUrl;
+        sShort = activeTenant.subdomain || activeTenant.schoolName;
+        sAddress = activeTenant.address || '';
+        sCity = activeTenant.city || '';
+      }
+    } catch (_) {}
+  }
+
+  if (!sName) {
+    try {
+      const glob = await GlobalSetting.findOne({ key: 'school_profile' });
+      if (glob && glob.value) {
+        sName = glob.value.schoolName || 'All core';
+        sLogo = glob.value.logoUrl || glob.value.logo || null;
+        sShort = glob.value.shortName || 'allcore';
+        sAddress = glob.value.address || '';
+      }
+    } catch (_) {}
   }
 
   return {
-    name: (sName || 'School ERP').trim(),
-    shortName: (sShort || 'Smart Campus').trim(),
+    name: (sName || 'All core').trim(),
+    shortName: (sShort || 'allcore').trim(),
     logo: sLogo || null,
     address: sAddress || '',
     city: sCity || ''
