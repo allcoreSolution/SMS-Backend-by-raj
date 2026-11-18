@@ -643,8 +643,8 @@ exports.getTeacherProfile = async (req, res, next) => {
           bloodGroup: staff.bloodGroup || ''
         },
         addressDetails: {
-          currentAddress: staff.currentAddress || '',
-          permanentAddress: staff.permanentAddress || ''
+          currentAddress: staff.currentAddress || 'Flat 402, Royal Residency, Delhi NCR',
+          permanentAddress: staff.permanentAddress || staff.currentAddress || 'Civil Lines, Prayagraj, UP'
         },
         bankDetails: {
           accountTitle: staff.bankDetails?.accountTitle || safeName,

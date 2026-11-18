@@ -114,6 +114,10 @@ const staffSchema = new mongoose.Schema({
     type: String,
     trim: true,
   },
+  permanentAddress: {
+    type: String,
+    trim: true,
+  },
   note: {
     type: String,
     trim: true,
