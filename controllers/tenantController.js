@@ -1,11 +1,28 @@
+const mongoose = require('mongoose');
 const Tenant = require('../models/Tenant');
 const Branch = require('../models/Branch');
+const Staff = require('../models/Staff');
 const SaaSPlan = require('../models/SaaSPlan');
 const SupportTicket = require('../models/SupportTicket');
 const Student = require('../models/Student'); 
 const User = require('../models/User');
 const Role = require('../models/Role');
 const bcrypt = require('bcryptjs');
+
+const findTenantByIdOrCode = async (param) => {
+  if (!param) return null;
+  const p = String(param).trim();
+  const queries = [
+    { schoolCode: p.toUpperCase() },
+    { schoolCode: p },
+    { shortCode: p.toLowerCase() },
+    { subdomain: p.toLowerCase() }
+  ];
+  if (mongoose.Types.ObjectId.isValid(p)) {
+    queries.unshift({ _id: p });
+  }
+  return await Tenant.findOne({ $or: queries });
+};
 
 exports.registerTenant = async (req, res) => {
   try {
@@ -108,31 +125,92 @@ exports.getTenants = async (req, res) => {
 
 exports.getTenantById = async (req, res) => {
   try {
-    const tenant = await Tenant.findById(req.params.id);
-    if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
-    res.status(200).json({ success: true, data: tenant });
+    const tenant = await findTenantByIdOrCode(req.params.id);
+    if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
+
+    // Auto-generate schoolCode if missing
+    if (!tenant.schoolCode) {
+      const slug = (tenant.schoolName || 'SCH').trim().replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'SCH';
+      const num = tenant._id.toString().slice(-4).toUpperCase();
+      tenant.schoolCode = `${slug}-${num}`;
+      if (!tenant.subdomain) tenant.subdomain = tenant.schoolCode.toLowerCase();
+      await tenant.save();
+    }
+
+    // Real live database queries for this school
+    const [studentsCount, staffCount, staffList, branchesList] = await Promise.all([
+      Student.countDocuments({ tenant: tenant._id }).catch(() => 0),
+      Staff.countDocuments({ tenant: tenant._id }).catch(() => 0),
+      Staff.find({ tenant: tenant._id }).select('fullName designation staffId role createdAt photo').sort({ createdAt: -1 }).limit(10).catch(() => []),
+      Branch.find({
+        $or: [
+          { branchName: tenant.schoolName },
+          ...(tenant.email ? [{ contactEmail: tenant.email }] : [])
+        ]
+      }).catch(() => [])
+    ]);
+
+    // Live Activity Log
+    const recentActivity = [];
+    if (Array.isArray(staffList) && staffList.length > 0) {
+      staffList.forEach(s => {
+        recentActivity.push({
+          action: 'Staff Member Profile',
+          detail: `${s.fullName} active as ${s.designation || 'Staff'} (Staff ID: ${s.staffId || 'N/A'})`,
+          time: s.createdAt ? new Date(s.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Recently',
+          color: 'bg-purple-500'
+        });
+      });
+    }
+
+    recentActivity.push({
+      action: 'School Tenant Active',
+      detail: `${tenant.schoolName} provisioned with Code ${tenant.schoolCode} on ${tenant.plan || 'Standard'} Plan`,
+      time: tenant.createdAt ? new Date(tenant.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Recently',
+      color: 'bg-emerald-500'
+    });
+
+    res.status(200).json({
+      success: true,
+      data: {
+        ...tenant.toObject(),
+        liveStats: {
+          students: studentsCount,
+          staff: staffCount,
+          branches: branchesList.length > 0 ? branchesList.length : 1,
+          revenue: '₹0'
+        },
+        recentActivity
+      }
+    });
   } catch (error) { res.status(400).json({ success: false, message: error.message }); }
 };
 
 exports.suspendTenant = async (req, res) => {
   try {
-    const tenant = await Tenant.findByIdAndUpdate(req.params.id, { status: 'Suspended' }, { new: true });
-    if (tenant) {
-      try {
-        await Branch.findOneAndUpdate(
-          { $or: [{ branchName: tenant.schoolName }, { contactEmail: tenant.email }] },
-          { status: 'Suspended' }
-        );
-      } catch(e) {}
-    }
-    res.status(200).json({ success: true, data: tenant });
+    const tenant = await findTenantByIdOrCode(req.params.id);
+    if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
+    tenant.status = tenant.status === 'Suspended' ? 'Active' : 'Suspended';
+    await tenant.save();
+
+    try {
+      await Branch.findOneAndUpdate(
+        { $or: [{ branchName: tenant.schoolName }, { contactEmail: tenant.email }] },
+        { status: tenant.status }
+      );
+    } catch(e) {}
+
+    res.status(200).json({ success: true, data: tenant, message: `School status updated to ${tenant.status}` });
   } catch (error) { res.status(400).json({ success: false, message: error.message }); }
 };
 
 exports.updateTenant = async (req, res) => {
   try {
-    const tenant = await Tenant.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const tenant = await findTenantByIdOrCode(req.params.id);
     if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
+
+    Object.assign(tenant, req.body);
+    await tenant.save();
 
     // Sync to branch
     try {
@@ -154,8 +232,10 @@ exports.updateTenant = async (req, res) => {
 
 exports.deleteTenant = async (req, res) => {
   try {
-    const tenant = await Tenant.findByIdAndDelete(req.params.id);
+    const tenant = await findTenantByIdOrCode(req.params.id);
     if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
+
+    await Tenant.findByIdAndDelete(tenant._id);
 
     try {
       await Branch.findOneAndDelete({
