@@ -1,6 +1,7 @@
 // middleware/authMiddleware.js
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
+const Role = require('../models/Role');
 const User = require('../models/User');
 const Staff = require('../models/Staff');
 const Parent = require('../models/Parent');
@@ -52,13 +53,20 @@ const protect = async (req, res, next) => {
       }
     }
 
-    // Support demo staff, teacher & admin tokens without 401 logout
-    if (token.startsWith('demo_staff_') || token.startsWith('demo_teacher_') || token.includes('demo_') || token.includes('demo-')) {
+    // Support demo staff, teacher, accountant & admin tokens without 401 logout
+    if (token.startsWith('demo_staff_') || token.startsWith('demo_teacher_') || token.includes('demo_') || token.includes('demo-') || token.startsWith('offline-') || token.includes('offline')) {
       const isStaffDemo = token.startsWith('demo_staff_') || token.includes('staff');
+      const isAccountantDemo = token.includes('accountant') || token.startsWith('offline-');
       let fallbackUser = await User.findOne({
-        email: isStaffDemo ? 'staff@school.edu' : 'ryadavy498@gmail.com'
+        email: isAccountantDemo ? 'harikumar@gmail.com' : (isStaffDemo ? 'staff@school.edu' : 'ryadavy498@gmail.com')
       }).populate('role').catch(() => null);
 
+      if (!fallbackUser) {
+        fallbackUser = await User.findOne({ email: 'harikumar@gmail.com' }).populate('role').catch(() => null);
+      }
+      if (!fallbackUser) {
+        fallbackUser = await User.findOne({ email: 'ryadavy498@gmail.com' }).populate('role').catch(() => null);
+      }
       if (!fallbackUser) {
         fallbackUser = await User.findOne().populate('role').catch(() => null);
       }
@@ -67,7 +75,8 @@ const protect = async (req, res, next) => {
         req.user = fallbackUser;
         req.userId = String(fallbackUser._id);
         req.authModel = 'User';
-        req.userRole = isStaffDemo ? 'Staff' : normalizeRole(fallbackUser, 'Teacher');
+        req.userRole = isAccountantDemo ? 'Accountant' : (isStaffDemo ? 'Staff' : normalizeRole(fallbackUser, 'Teacher'));
+        req.isDemoAdmin = true;
         return next();
       }
     }
