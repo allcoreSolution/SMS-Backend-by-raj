@@ -68,9 +68,16 @@ const createStaff = async (req, res) => {
       return res.status(400).json({ success: false, message: `Staff with ID ${staffData.staffId} or Email ${staffData.email} already exists` });
     }
 
-    // Handle photo
+    // Handle photo - store as Base64 data URL for resilient cloud persistence across ephemeral containers
     if (req.file) {
-      staffData.photo = `uploads/staffPhotos/${req.file.filename}`;
+      try {
+        const fileBuffer = fs.readFileSync(req.file.path);
+        const mimeType = req.file.mimetype || 'image/png';
+        staffData.photo = `data:${mimeType};base64,${fileBuffer.toString('base64')}`;
+        deleteFileFromDisk(`uploads/staffPhotos/${req.file.filename}`);
+      } catch (_) {
+        staffData.photo = `uploads/staffPhotos/${req.file.filename}`;
+      }
     }
 
     // Parse Bank Details if sent as JSON string
@@ -371,10 +378,17 @@ const updateStaff = async (req, res) => {
       }
     }
 
-    // Handle photo updates
+    // Handle photo updates - store as Base64 data URL for resilient cloud persistence across ephemeral containers
     if (req.file) {
-      if (staff.photo) deleteFileFromDisk(staff.photo);
-      staffData.photo = `uploads/staffPhotos/${req.file.filename}`;
+      if (staff.photo && !staff.photo.startsWith('data:')) deleteFileFromDisk(staff.photo);
+      try {
+        const fileBuffer = fs.readFileSync(req.file.path);
+        const mimeType = req.file.mimetype || 'image/png';
+        staffData.photo = `data:${mimeType};base64,${fileBuffer.toString('base64')}`;
+        deleteFileFromDisk(`uploads/staffPhotos/${req.file.filename}`);
+      } catch (_) {
+        staffData.photo = `uploads/staffPhotos/${req.file.filename}`;
+      }
     }
 
     // Parse Bank Details if sent as JSON string
