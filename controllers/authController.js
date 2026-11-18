@@ -448,6 +448,9 @@ const login = async (req, res) => {
             fullName: staff.fullName,
             email: staff.email,
             phone: staff.phone,
+            photo: staff.photo || (linkedUser ? linkedUser.photo : '') || '',
+            avatar: staff.photo || (linkedUser ? linkedUser.avatar : '') || '',
+            staffId: staff.staffId || staff.employeeCode || '',
             role: staff.role?.name || 'Staff',
             designation: staff.designation,
             department: staff.department,
@@ -485,6 +488,13 @@ const login = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
 
+    const staff = await Staff.findOne({
+      $or: [
+        { email: user.email.toLowerCase() },
+        ...(user.username ? [{ staffId: user.username }] : [])
+      ]
+    });
+
     const school = await resolveSchoolForAuth(user);
     return res.json({
       success: true,
@@ -492,6 +502,13 @@ const login = async (req, res) => {
         _id: user._id,
         username: user.username,
         email: user.email,
+        name: staff?.fullName || user.username,
+        fullName: staff?.fullName || user.username,
+        photo: staff?.photo || user.photo || user.avatar || '',
+        avatar: staff?.photo || user.avatar || user.photo || '',
+        staffId: staff?.staffId || staff?.employeeCode || '',
+        designation: staff?.designation || user.role?.name || 'Staff',
+        department: staff?.department || 'Academics',
         role: user.role?.name || user.role || 'Admin',
         permissions: user.role?.permissions || ['all'],
         tenantId: user.tenant ? user.tenant._id : null,

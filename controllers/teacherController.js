@@ -16,6 +16,60 @@ const { StaffLoan, StaffAttendance } = require('../models/HR');
 const Tenant = require('../models/Tenant');
 const GlobalSetting = require('../models/GlobalSetting');
 const User = require('../models/User');
+const Role = require('../models/Role');
+
+// Helper to resolve the correct Teacher staff record
+const findTeacherStaff = async ({ staffId, id, email, userEmail, userId, username } = {}) => {
+  const queries = [];
+
+  if (id && mongoose.Types.ObjectId.isValid(id)) {
+    queries.push({ _id: id });
+  }
+
+  if (staffId) {
+    if (mongoose.Types.ObjectId.isValid(staffId)) {
+      queries.push({ _id: staffId });
+    }
+    queries.push({ staffId: String(staffId).trim() });
+    queries.push({ employeeCode: String(staffId).trim() });
+  }
+
+  const emailsToTry = [email, userEmail].filter(Boolean).map(e => e.toLowerCase().trim());
+  for (const em of emailsToTry) {
+    queries.push({ email: em });
+  }
+
+  if (username) {
+    queries.push({ staffId: String(username).trim() });
+    queries.push({ employeeCode: String(username).trim() });
+  }
+
+  if (userId && mongoose.Types.ObjectId.isValid(userId)) {
+    queries.push({ user: userId });
+  }
+
+  let staff = null;
+  if (queries.length > 0) {
+    staff = await Staff.findOne({ $or: queries }).populate('tenant');
+  }
+
+  // If found staff is an Accountant or not a teacher, ensure we find the real Teacher record
+  if (!staff || (staff.designation && staff.designation.toLowerCase() === 'accountant')) {
+    let teacherRole = null;
+    try { teacherRole = await Role.findOne({ name: 'Teacher' }); } catch (_) {}
+    const teacherCond = teacherRole 
+      ? { $or: [{ role: teacherRole._id }, { designation: /Teacher/i }, { department: /Academic/i }] }
+      : { $or: [{ designation: /Teacher/i }, { department: /Academic/i }] };
+    const realTeacher = await Staff.findOne(teacherCond).populate('tenant');
+    if (realTeacher) staff = realTeacher;
+  }
+
+  if (!staff) {
+    staff = await Staff.findOne().populate('tenant') || {};
+  }
+
+  return staff;
+};
 
 // Helper to resolve school for teacher/staff
 const resolveSchoolForStaff = async (staffDoc, userEmail) => {
@@ -416,10 +470,8 @@ exports.getTeacherDashboard = async (req, res, next) => {
     liveActivity.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
     // 9. Staff Profile & Payslip for Classic Layout
-    let seniorTeacher = null;
-    if (req.user?.email) seniorTeacher = await Staff.findOne({ email: req.user.email.toLowerCase() }).populate('tenant');
-    if (!seniorTeacher) seniorTeacher = await Staff.findOne().populate('tenant');
-    const latestPayroll = seniorTeacher ? await Payroll.findOne({ staffId: seniorTeacher._id }).sort({ year: -1, month: -1 }) : null;
+    const seniorTeacher = await findTeacherStaff({ userEmail: req.user?.email });
+    const latestPayroll = seniorTeacher && seniorTeacher._id ? await Payroll.findOne({ staffId: seniorTeacher._id }).sort({ year: -1, month: -1 }) : null;
     const resolvedSchool = await resolveSchoolForStaff(seniorTeacher, req.user?.email);
 
     res.status(200).json({
@@ -485,28 +537,20 @@ const { generateCode128, generateStaffQRCode } = require('../services/barcodeSer
 // @access  Public / Protected
 exports.getTeacherProfile = async (req, res, next) => {
   try {
-    const { staffId, email } = req.query;
-    let query = {};
-    if (staffId) {
-      query.staffId = staffId;
-    } else if (email) {
-      query.email = email.toLowerCase();
-    } else if (req.user?.email) {
-      query.email = req.user.email.toLowerCase();
-    }
-
-    let staff = null;
-    if (Object.keys(query).length > 0) {
-      staff = await Staff.findOne(query).populate('tenant');
-    }
-    if (!staff) {
-      staff = await Staff.findOne().populate('tenant') || {};
-    }
+    const { staffId, id, email } = req.query;
+    const staff = await findTeacherStaff({
+      staffId,
+      id,
+      email,
+      userEmail: req.user?.email,
+      userId: req.user?._id,
+      username: req.user?.username
+    });
     const resolvedSchool = await resolveSchoolForStaff(staff, req.user?.email || staff?.email);
 
     const safeStaffId = staff.staffId || '';
     const safeName = staff.fullName || (req.user?.firstName ? `${req.user.firstName} ${req.user.lastName || ''}`.trim() : null) || 'Faculty Member';
-    const safeDesignation = staff.designation || 'Faculty';
+    const safeDesignation = staff.designation || 'Teacher';
     const safeDepartment = staff.department || 'Academics';
     const safeEmail = staff.email || req.user?.email || '';
     const safePhone = staff.phone || '';
@@ -644,16 +688,65 @@ exports.getTeacherProfile = async (req, res, next) => {
 // @access  Public / Protected
 exports.updateTeacherProfile = async (req, res, next) => {
   try {
-    const { staffId, phone, emergencyContactPhone, currentAddress, maritalStatus, qualification } = req.body;
-    const staff = await Staff.findOne({ staffId: staffId || 'STF-101' });
+    const { 
+      staffId, 
+      id,
+      email, 
+      phone, 
+      emergencyContactPhone, 
+      emergencyContactName,
+      bloodGroup,
+      currentAddress, 
+      permanentAddress,
+      maritalStatus, 
+      qualification, 
+      workExperience,
+      photo,
+      avatar,
+      bankDetails,
+      fullName
+    } = req.body;
 
-    if (staff) {
-      if (phone) staff.phone = phone;
-      if (emergencyContactPhone) staff.emergencyContactPhone = emergencyContactPhone;
-      if (currentAddress) staff.currentAddress = currentAddress;
-      if (maritalStatus) staff.maritalStatus = maritalStatus;
-      if (qualification) staff.qualification = qualification;
+    const staff = await findTeacherStaff({
+      staffId,
+      id,
+      email,
+      userEmail: req.user?.email,
+      userId: req.user?._id,
+      username: req.user?.username
+    });
+
+    if (staff && staff._id) {
+      if (fullName) staff.fullName = fullName;
+      if (phone !== undefined) staff.phone = phone;
+      if (emergencyContactPhone !== undefined) staff.emergencyContactPhone = emergencyContactPhone;
+      if (emergencyContactName !== undefined) staff.emergencyContactName = emergencyContactName;
+      if (bloodGroup !== undefined) staff.bloodGroup = bloodGroup;
+      if (currentAddress !== undefined) staff.currentAddress = currentAddress;
+      if (permanentAddress !== undefined) staff.permanentAddress = permanentAddress;
+      if (maritalStatus !== undefined) staff.maritalStatus = maritalStatus;
+      if (qualification !== undefined) staff.qualification = qualification;
+      if (workExperience !== undefined) staff.workExperience = workExperience;
+      if (photo || avatar) {
+        staff.photo = photo || avatar;
+      }
+      if (bankDetails) {
+        staff.bankDetails = { ...(staff.bankDetails || {}), ...bankDetails };
+      }
       await staff.save();
+
+      // Also sync photo and name to linked User account if exists
+      if (staff.email) {
+        try {
+          await User.findOneAndUpdate(
+            { email: staff.email.toLowerCase() },
+            { 
+              ...(photo || avatar ? { photo: photo || avatar, avatar: photo || avatar } : {}),
+              ...(fullName ? { fullName } : {})
+            }
+          );
+        } catch (_) {}
+      }
     }
 
     res.status(200).json({
@@ -673,22 +766,13 @@ exports.updateTeacherProfile = async (req, res, next) => {
 exports.getTeacherLoans = async (req, res, next) => {
   try {
     const { staffId, email } = req.query;
-    let query = {};
-    if (staffId) {
-      query.staffId = staffId;
-    } else if (email) {
-      query.email = email.toLowerCase();
-    } else if (req.user && req.user.email) {
-      query.email = req.user.email.toLowerCase();
-    }
-
-    let staff = null;
-    if (Object.keys(query).length > 0) {
-      staff = await Staff.findOne(query).populate('tenant');
-    }
-    if (!staff) {
-      staff = await Staff.findOne().populate('tenant') || {};
-    }
+    const staff = await findTeacherStaff({
+      staffId,
+      email,
+      userEmail: req.user?.email,
+      userId: req.user?._id,
+      username: req.user?.username
+    });
     const resolvedSchool = await resolveSchoolForStaff(staff, req.user?.email || staff?.email);
 
     const safeStaffId = staff.staffId || '';
@@ -857,22 +941,13 @@ exports.applyTeacherLoan = async (req, res, next) => {
 exports.getTeacherAttendance = async (req, res, next) => {
   try {
     const { staffId, email, month, year } = req.query;
-    let query = {};
-    if (staffId) {
-      query.staffId = staffId;
-    } else if (email) {
-      query.email = email.toLowerCase();
-    } else if (req.user && req.user.email) {
-      query.email = req.user.email.toLowerCase();
-    }
-
-    let staff = null;
-    if (Object.keys(query).length > 0) {
-      staff = await Staff.findOne(query);
-    }
-    if (!staff) {
-      staff = await Staff.findOne();
-    }
+    const staff = await findTeacherStaff({
+      staffId,
+      email,
+      userEmail: req.user?.email,
+      userId: req.user?._id,
+      username: req.user?.username
+    });
 
     if (!staff || !staff._id) {
       return res.status(200).json({
@@ -946,22 +1021,13 @@ exports.getTeacherAttendance = async (req, res, next) => {
 exports.getTeacherLeaves = async (req, res, next) => {
   try {
     const { staffId, email, status } = req.query;
-    let query = {};
-    if (staffId) {
-      query.staffId = staffId;
-    } else if (email) {
-      query.email = email.toLowerCase();
-    } else if (req.user && req.user.email) {
-      query.email = req.user.email.toLowerCase();
-    }
-
-    let staff = null;
-    if (Object.keys(query).length > 0) {
-      staff = await Staff.findOne(query).populate('tenant');
-    }
-    if (!staff) {
-      staff = await Staff.findOne().populate('tenant') || {};
-    }
+    const staff = await findTeacherStaff({
+      staffId,
+      email,
+      userEmail: req.user?.email,
+      userId: req.user?._id,
+      username: req.user?.username
+    });
     const resolvedSchool = await resolveSchoolForStaff(staff, req.user?.email || staff?.email);
 
     let leaveQuery = {
@@ -1018,13 +1084,14 @@ exports.getTeacherLeaves = async (req, res, next) => {
 exports.getTeacherTimetable = async (req, res, next) => {
   try {
     const { teacherId, staffId, email } = req.query;
-
-    let staff = null;
-    if (email) staff = await Staff.findOne({ email: email.toLowerCase() });
-    if (!staff && staffId) staff = await Staff.findOne({ staffId });
-    if (!staff && teacherId && mongoose.Types.ObjectId.isValid(teacherId)) staff = await Staff.findById(teacherId);
-    if (!staff && req.user?.email) staff = await Staff.findOne({ email: req.user.email.toLowerCase() });
-    if (!staff) staff = await Staff.findOne();
+    const staff = await findTeacherStaff({
+      staffId: staffId || teacherId,
+      id: teacherId,
+      email,
+      userEmail: req.user?.email,
+      userId: req.user?._id,
+      username: req.user?.username
+    });
 
     const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
