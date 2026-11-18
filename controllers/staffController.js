@@ -247,8 +247,12 @@ const getStaffById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Staff member not found' });
     }
 
-    // Tenant isolation check
-    if (req.user?.tenant) {
+    // Tenant isolation check (Allow SuperAdmin, Admin, or DemoAdmin to view any staff member)
+    const isSuperOrAdmin = req.isDemoAdmin ||
+      ['superadmin', 'admin', 'administrator', 'root'].includes(String(req.userRole || '').toLowerCase()) ||
+      ['superadmin', 'admin', 'administrator', 'root'].includes(String(req.user?.role?.name || req.user?.role || '').toLowerCase());
+
+    if (!isSuperOrAdmin && req.user?.tenant) {
       const userTenantId = String(req.user.tenant._id || req.user.tenant);
       if (staff.tenant && String(staff.tenant._id || staff.tenant) !== userTenantId) {
         return res.status(403).json({ success: false, message: 'Access denied: Staff belongs to another school tenant.' });

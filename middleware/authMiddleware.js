@@ -52,8 +52,8 @@ const protect = async (req, res, next) => {
       }
     }
 
-    // Support demo staff & teacher tokens without 401 logout
-    if (token.startsWith('demo_staff_') || token.startsWith('demo_teacher_') || token.includes('demo_')) {
+    // Support demo staff, teacher & admin tokens without 401 logout
+    if (token.startsWith('demo_staff_') || token.startsWith('demo_teacher_') || token.includes('demo_') || token.includes('demo-')) {
       const isStaffDemo = token.startsWith('demo_staff_') || token.includes('staff');
       let fallbackUser = await User.findOne({
         email: isStaffDemo ? 'staff@school.edu' : 'ryadavy498@gmail.com'
