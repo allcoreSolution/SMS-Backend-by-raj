@@ -556,6 +556,20 @@ exports.getTeacherProfile = async (req, res, next) => {
     const safePhone = staff.phone || '';
     const safePhoto = staff.photo || '';
 
+    let safeRole = 'Teacher';
+    if (staff.role) {
+      if (typeof staff.role === 'object' && staff.role.name) {
+        safeRole = staff.role.name;
+      } else if (mongoose.Types.ObjectId.isValid(staff.role)) {
+        try {
+          const rObj = await Role.findById(staff.role);
+          if (rObj?.name) safeRole = rObj.name;
+        } catch (_) {}
+      } else if (typeof staff.role === 'string') {
+        safeRole = staff.role;
+      }
+    }
+
     // 1. Generate real QR code with verified payload
     const qrCodeDataUrl = safeStaffId ? await generateStaffQRCode({
       staffId: safeStaffId,
@@ -600,7 +614,7 @@ exports.getTeacherProfile = async (req, res, next) => {
           fullName: safeName,
           staffId: safeStaffId,
           biometricId: staff.biometricId || '',
-          role: staff.role || 'Teacher',
+          role: safeRole,
           designation: safeDesignation,
           department: safeDepartment,
           gender: staff.gender || '',
