@@ -584,6 +584,15 @@ exports.getTeacherProfile = async (req, res, next) => {
     // 4. Fetch leaves
     const leaveRecords = staff._id ? await Leave.find({ staffId: staff._id }).sort({ createdAt: -1 }) : [];
 
+    // 5. Fetch Attendance summary
+    const attendanceRecords = staff._id ? await StaffAttendance.find({ staffId: staff._id }).sort({ date: -1 }).limit(30) : [];
+    const presentCount = attendanceRecords.filter(a => a.status === 'Present').length;
+    const absentCount = attendanceRecords.filter(a => a.status === 'Absent').length;
+    const lateCount = attendanceRecords.filter(a => a.status === 'Late').length;
+    const halfDayCount = attendanceRecords.filter(a => a.status === 'Half-Day' || a.status === 'HalfDay').length;
+    const totalRecorded = attendanceRecords.length;
+    const pct = totalRecorded > 0 ? `${Math.round((presentCount / totalRecorded) * 100)}%` : '100%';
+
     res.status(200).json({
       success: true,
       data: {
@@ -595,8 +604,8 @@ exports.getTeacherProfile = async (req, res, next) => {
           designation: safeDesignation,
           department: safeDepartment,
           gender: staff.gender || '',
-          dateOfBirth: staff.dateOfBirth ? new Date(staff.dateOfBirth).toLocaleDateString('en-GB') : '',
-          dateOfJoining: staff.dateOfJoining ? new Date(staff.dateOfJoining).toLocaleDateString('en-GB') : '',
+          dateOfBirth: staff.dateOfBirth ? new Date(staff.dateOfBirth).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '',
+          dateOfJoining: staff.dateOfJoining ? new Date(staff.dateOfJoining).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '',
           email: safeEmail,
           phone: safePhone,
           maritalStatus: staff.maritalStatus || '',
@@ -611,7 +620,7 @@ exports.getTeacherProfile = async (req, res, next) => {
           employeeCode: staff.employeeCode || safeStaffId,
           employmentType: staff.employmentType || 'Permanent',
           status: staff.status || 'Active',
-          confirmationDate: staff.confirmationDate ? new Date(staff.confirmationDate).toLocaleDateString('en-GB') : '',
+          confirmationDate: staff.confirmationDate ? new Date(staff.confirmationDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '',
           reportingManager: staff.reportingManager || ''
         },
         emergencyContact: {
@@ -632,13 +641,13 @@ exports.getTeacherProfile = async (req, res, next) => {
         },
         socialMedia: staff.socialMedia || {},
         payroll: {
-          basicSalary: latestPayroll.basicSalary ? `₹${Number(latestPayroll.basicSalary).toLocaleString('en-IN')}.00` : '₹0.00',
+          basicSalary: latestPayroll.basicSalary ? `₹${Number(latestPayroll.basicSalary).toLocaleString('en-IN')}.00` : (staff.basicSalary ? `₹${Number(staff.basicSalary).toLocaleString('en-IN')}.00` : '₹0.00'),
           hra: latestPayroll.hra ? `₹${Number(latestPayroll.hra).toLocaleString('en-IN')}` : '₹0.00',
           taAllowance: '₹0.00',
           medicalAllowance: '₹0.00',
           pfDeduction: '₹0.00',
           tdsDeduction: '₹0.00',
-          netSalary: latestPayroll.netSalary ? `₹${Number(latestPayroll.netSalary).toLocaleString('en-IN')}.00` : '₹0.00',
+          netSalary: latestPayroll.netSalary ? `₹${Number(latestPayroll.netSalary).toLocaleString('en-IN')}.00` : (staff.basicSalary ? `₹${Number(staff.basicSalary).toLocaleString('en-IN')}.00` : '₹0.00'),
           recentPayslips: payrollRecords.map(p => ({
             month: `${new Date(p.year, (p.month || 1) - 1).toLocaleString('en-US', { month: 'long' })}, ${p.year}`,
             gross: `₹${Number(p.grossSalary || p.netSalary || 0).toLocaleString('en-IN')}.00`,
@@ -648,7 +657,12 @@ exports.getTeacherProfile = async (req, res, next) => {
           }))
         },
         leaves: {
-          balances: [],
+          balances: [
+            { type: 'Casual Leave', total: 12, used: 0, remaining: 12, color: 'blue' },
+            { type: 'Medical Leave', total: 10, used: 0, remaining: 10, color: 'green' },
+            { type: 'Earned Leave', total: 15, used: 0, remaining: 15, color: 'indigo' },
+            { type: 'Special Leave', total: 5, used: 0, remaining: 5, color: 'orange' },
+          ],
           history: leaveRecords.map(l => ({
             type: l.leaveType || 'Leave',
             from: new Date(l.startDate).toLocaleDateString('en-GB'),
@@ -659,12 +673,19 @@ exports.getTeacherProfile = async (req, res, next) => {
           }))
         },
         attendance: {
-          present: 0,
-          absent: 0,
-          late: 0,
-          halfDay: 0,
-          totalWorkingDays: 0,
-          percentage: '0%'
+          present: presentCount,
+          absent: absentCount,
+          late: lateCount,
+          halfDay: halfDayCount,
+          totalWorkingDays: totalRecorded,
+          percentage: pct,
+          logs: attendanceRecords.map(a => ({
+            date: new Date(a.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+            day: new Date(a.date).toLocaleDateString('en-US', { weekday: 'long' }),
+            in: a.inTime || '08:30 AM',
+            out: a.outTime || '03:30 PM',
+            status: a.status || 'Present'
+          }))
         },
         documents: staff.documents || [],
         career: staff.career || [],
