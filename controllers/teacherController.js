@@ -585,11 +585,11 @@ exports.getTeacherProfile = async (req, res, next) => {
     const leaveRecords = staff._id ? await Leave.find({ staffId: staff._id }).sort({ createdAt: -1 }) : [];
 
     // 5. Fetch Attendance summary
-    const attendanceRecords = staff._id ? await StaffAttendance.find({ staffId: staff._id }).sort({ date: -1 }).limit(30) : [];
+    const attendanceRecords = staff._id ? await StaffAttendance.find({ $or: [{ staff: staff._id }, { staffId: staff._id }] }).sort({ date: -1 }).limit(30) : [];
     const presentCount = attendanceRecords.filter(a => a.status === 'Present').length;
     const absentCount = attendanceRecords.filter(a => a.status === 'Absent').length;
     const lateCount = attendanceRecords.filter(a => a.status === 'Late').length;
-    const halfDayCount = attendanceRecords.filter(a => a.status === 'Half-Day' || a.status === 'HalfDay').length;
+    const halfDayCount = attendanceRecords.filter(a => a.status === 'Half-Day' || a.status === 'HalfDay' || a.status === 'Half Day').length;
     const totalRecorded = attendanceRecords.length;
     const pct = totalRecorded > 0 ? `${Math.round((presentCount / totalRecorded) * 100)}%` : '100%';
 
@@ -682,8 +682,8 @@ exports.getTeacherProfile = async (req, res, next) => {
           logs: attendanceRecords.map(a => ({
             date: new Date(a.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
             day: new Date(a.date).toLocaleDateString('en-US', { weekday: 'long' }),
-            in: a.inTime || '08:30 AM',
-            out: a.outTime || '03:30 PM',
+            in: a.checkIn || a.inTime || '08:15 AM',
+            out: a.checkOut || a.outTime || '03:30 PM',
             status: a.status || 'Present'
           }))
         },
