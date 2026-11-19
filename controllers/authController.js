@@ -922,5 +922,6 @@ module.exports = {
   resetPassword,
   refreshToken,
   logout,
-  getActiveDriversList
+  getActiveDriversList,
+  resolveSchoolForAuth
 };

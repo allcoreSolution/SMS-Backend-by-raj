@@ -2,6 +2,7 @@ const Income = require('../models/Income');
 const Expense = require('../models/Expense');
 const FeeCollection = require('../models/FeeCollection');
 const BankAccount = require('../models/BankAccount');
+const { resolveSchoolForAuth } = require('./authController');
 
 exports.getAccountsDashboard = async (req, res) => {
   try {
@@ -110,8 +111,19 @@ exports.getAccountsDashboard = async (req, res) => {
       }))
     ].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 8);
 
+    let school = { name: 'School ERP', shortName: 'Smart Campus', logo: null };
+    try {
+      if (typeof resolveSchoolForAuth === 'function') {
+        school = await resolveSchoolForAuth(req.user);
+      }
+    } catch (_) {}
+
     res.json({
       success: true,
+      school,
+      schoolName: school.name,
+      schoolLogo: school.logo,
+      schoolShortName: school.shortName,
       stats: {
         todaysCollection: feeTodaySum + incomeTodaySum,
         monthIncome: feeMonthSum + incomeMonthSum,
