@@ -46,6 +46,11 @@ const feeCollectionSchema = new mongoose.Schema({
   note: {
     type: String,
     trim: true,
+  },
+  tenant: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Tenant',
+    index: true,
   }
 }, {
   timestamps: true,

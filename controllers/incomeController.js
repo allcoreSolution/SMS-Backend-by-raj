@@ -45,6 +45,7 @@ exports.createIncome = async (req, res) => {
       });
     }
 
+    const resolvedTenant = req.tenantId || req.user?.tenant?._id || req.user?.tenant || null;
     const income = await Income.create({
       name,
       incomeHead: headId,
@@ -54,7 +55,8 @@ exports.createIncome = async (req, res) => {
       description,
       paymentMode: paymentMode || 'Cash',
       bankAccount: bankAccount || null,
-      recordedBy: req.user?._id
+      recordedBy: req.user?._id,
+      tenant: resolvedTenant
     });
 
     const populated = await Income.findById(income._id)

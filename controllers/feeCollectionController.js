@@ -9,6 +9,7 @@ exports.collectFee = async (req, res) => {
     const uniqueTime = Date.now().toString().slice(-4);
     const receiptNo = `REC-${uniqueTime}-${count + 1001}`;
 
+    const resolvedTenant = req.tenantId || req.user?.tenant?._id || req.user?.tenant || null;
     const receipt = await FeeCollection.create({
       receiptNo,
       student,
@@ -18,7 +19,8 @@ exports.collectFee = async (req, res) => {
       discount: discount || null,
       paymentMode,
       referenceNo,
-      note
+      note,
+      tenant: resolvedTenant
     });
 
     res.status(201).json({ success: true, message: 'Fee collected successfully', data: receipt });

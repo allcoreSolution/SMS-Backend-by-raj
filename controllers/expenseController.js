@@ -32,6 +32,7 @@ exports.addExpense = async (req, res, next) => {
     if (req.user) {
       expenseData.recordedBy = req.user._id;
     }
+    expenseData.tenant = req.tenantId || req.user?.tenant?._id || req.user?.tenant || null;
 
     if (req.file) {
       expenseData.receiptUrl = `uploads/documents/${req.file.filename}`;

@@ -48,6 +48,11 @@ const expenseSchema = new mongoose.Schema({
   },
   receiptUrl: { 
     type: String, 
+  },
+  tenant: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Tenant',
+    index: true,
   }
 }, { 
   timestamps: true, 

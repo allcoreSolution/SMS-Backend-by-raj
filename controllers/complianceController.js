@@ -51,7 +51,7 @@ const seedComplianceDataIfEmpty = async () => {
       await ComplianceProfile.create({
         tenantId: 'default',
         udiseCode: '09010405101',
-        schoolName: 'St. Xavier International Academy',
+        schoolName: 'All core',
         affiliationNo: 'CBSE/AFF/2130892',
         recognitionNo: 'REC-EDU-2018-994',
         recognitionDate: new Date('2018-04-01'),
