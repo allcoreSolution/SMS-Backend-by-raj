@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 const complianceProfileSchema = new mongoose.Schema({
   tenantId: { type: String, default: 'default' },
   udiseCode: { type: String, default: '09010405101' },
-  schoolName: { type: String, default: 'St. Xavier International Academy' },
+  schoolName: { type: String, default: 'All core' },
   affiliationNo: { type: String, default: 'CBSE/AFF/2130892' },
   recognitionNo: { type: String, default: 'REC-EDU-2018-994' },
   recognitionDate: { type: Date, default: () => new Date('2018-04-01') },

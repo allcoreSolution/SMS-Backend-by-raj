@@ -709,7 +709,7 @@ exports.getGovernmentReports = async (req, res, next) => {
       data: {
         udiseSummary: {
           udiseCode: profile?.udiseCode || '09010405101',
-          schoolName: profile?.schoolName || 'St. Xavier International Academy',
+          schoolName: profile?.schoolName || 'All core',
           affiliationNo: profile?.affiliationNo || 'CBSE/AFF/2130892',
           totalEnrollment: totalStudents,
           genderRatio: { boys: boysCount, girls: girlsCount },
