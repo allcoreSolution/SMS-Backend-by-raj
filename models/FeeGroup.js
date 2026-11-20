@@ -33,9 +33,16 @@ const feeGroupSchema = new mongoose.Schema({
   isActive: {
     type: Boolean,
     default: true,
+  },
+  tenant: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Tenant',
+    index: true,
   }
 }, {
   timestamps: true,
 });
+
+feeGroupSchema.index({ tenant: 1, name: 1 });
 
 module.exports = mongoose.model('FeeGroup', feeGroupSchema);

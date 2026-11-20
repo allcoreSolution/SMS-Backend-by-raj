@@ -23,9 +23,16 @@ exports.addExpense = async (req, res, next) => {
     if (!expenseData.name && expenseData.title) {
       expenseData.name = expenseData.title;
     }
-    if (expenseData.amount) {
-      expenseData.amount = Number(expenseData.amount);
+
+    const numAmount = Number(expenseData.amount);
+    if (isNaN(numAmount) || numAmount <= 0) {
+      return res.status(400).json({ 
+        success: false, 
+        message: 'Valid positive expense amount is required' 
+      });
     }
+    expenseData.amount = numAmount;
+
     if (!expenseData.invoiceNumber) {
       expenseData.invoiceNumber = `EXP-${Date.now().toString().slice(-5)}`;
     }
@@ -53,7 +60,10 @@ exports.addExpense = async (req, res, next) => {
 exports.getExpenses = async (req, res, next) => {
   try {
     const { category, expenseHead, startDate, endDate, search } = req.query;
+    const resolvedTenant = req.tenantId || req.user?.tenant?._id || req.user?.tenant || null;
     let query = {};
+    if (resolvedTenant) query.tenant = resolvedTenant;
+
     if (category) query.category = category;
     if (expenseHead) query.expenseHead = expenseHead;
     if (startDate && endDate) {
@@ -80,24 +90,37 @@ exports.getExpenses = async (req, res, next) => {
 
 exports.updateExpense = async (req, res, next) => {
   try {
+    const resolvedTenant = req.tenantId || req.user?.tenant?._id || req.user?.tenant;
+    const existing = await Expense.findById(req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: 'Expense not found' });
+
+    if (resolvedTenant && existing.tenant && existing.tenant.toString() !== resolvedTenant.toString()) {
+      return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
+
     const payload = { ...req.body };
     const headId = payload.expenseHeadId || payload.expenseHead;
     if (headId) payload.expenseHead = headId;
     if (payload.name && !payload.title) payload.title = payload.name;
+    if (payload.amount) payload.amount = Number(payload.amount);
 
     const expense = await Expense.findByIdAndUpdate(req.params.id, payload, { new: true })
       .populate('expenseHead', 'name description')
       .populate('bankAccount', 'accountTitle bankName');
 
-    if (!expense) return res.status(404).json({ success: false, message: 'Expense not found' });
     res.json({ success: true, data: expense });
   } catch (error) { next(error); }
 };
 
 exports.deleteExpense = async (req, res, next) => {
   try {
+    const resolvedTenant = req.tenantId || req.user?.tenant?._id || req.user?.tenant;
     const expense = await Expense.findById(req.params.id);
     if (!expense) return res.status(404).json({ success: false, message: 'Expense not found' });
+
+    if (resolvedTenant && expense.tenant && expense.tenant.toString() !== resolvedTenant.toString()) {
+      return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
     
     if (expense.receiptUrl) {
       deleteFileFromDisk(expense.receiptUrl);

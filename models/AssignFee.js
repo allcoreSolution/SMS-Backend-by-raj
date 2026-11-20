@@ -21,9 +21,16 @@ const assignFeeSchema = new mongoose.Schema({
   customAmount: {
     type: Number,
     default: null, // If null, the total of FeeGroup's FeeTypes is used
+  },
+  tenant: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Tenant',
+    index: true,
   }
 }, {
   timestamps: true,
 });
+
+assignFeeSchema.index({ tenant: 1, student: 1, feeGroup: 1 });
 
 module.exports = mongoose.model('AssignFee', assignFeeSchema);

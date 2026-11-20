@@ -14,9 +14,16 @@ const expenseHeadSchema = new mongoose.Schema({
     type: String,
     enum: ['Active', 'Inactive'],
     default: 'Active',
+  },
+  tenant: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Tenant',
+    index: true,
   }
 }, {
   timestamps: true,
 });
+
+expenseHeadSchema.index({ tenant: 1, name: 1 });
 
 module.exports = mongoose.model('ExpenseHead', expenseHeadSchema);

@@ -17,6 +17,7 @@ exports.assignFeeToStudent = async (req, res) => {
       return res.status(400).json({ success: false, message: 'At least one student is required' });
     }
 
+    const resolvedTenant = req.tenantId || req.user?.tenant?._id || req.user?.tenant || null;
     const results = [];
     for (const sId of idsToAssign) {
       const existing = await AssignFee.findOne({ student: sId, feeGroup: targetGroupId });
@@ -25,7 +26,8 @@ exports.assignFeeToStudent = async (req, res) => {
           student: sId,
           feeGroup: targetGroupId,
           dueDate: dueDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-          customAmount: customAmount || null
+          customAmount: customAmount || null,
+          tenant: resolvedTenant
         });
         results.push(created);
       }
@@ -43,7 +45,10 @@ exports.assignFeeToStudent = async (req, res) => {
 
 exports.getAssignedFees = async (req, res) => {
   try {
-    const assigned = await AssignFee.find()
+    const resolvedTenant = req.tenantId || req.user?.tenant?._id || req.user?.tenant || null;
+    const query = resolvedTenant ? { $or: [{ tenant: resolvedTenant }, { tenant: null }] } : {};
+
+    const assigned = await AssignFee.find(query)
       .populate('student', 'firstName lastName aparId')
       .populate({
         path: 'feeGroup',

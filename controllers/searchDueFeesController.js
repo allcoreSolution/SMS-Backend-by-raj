@@ -14,10 +14,19 @@ const getExpectedAmount = (assignRecord) => {
 
 exports.searchDueFees = async (req, res) => {
   try {
-    const assignedFees = await AssignFee.find()
+    const resolvedTenant = req.tenantId || req.user?.tenant?._id || req.user?.tenant || null;
+    let assignQuery = {};
+    let colQuery = { status: { $ne: 'Cancelled' } };
+
+    if (resolvedTenant) {
+      assignQuery = { $or: [{ tenant: resolvedTenant }, { tenant: null }] };
+      colQuery.tenant = resolvedTenant;
+    }
+
+    const assignedFees = await AssignFee.find(assignQuery)
       .populate({
         path: 'student',
-        select: 'firstName lastName aparId studentEmail studentPhone classId sectionId',
+        select: 'firstName lastName aparId studentEmail studentPhone classId sectionId tenant',
         populate: [
           { path: 'classId', select: 'className numericValue' },
           { path: 'sectionId', select: 'sectionName' }
@@ -28,7 +37,7 @@ exports.searchDueFees = async (req, res) => {
         populate: { path: 'feeTypes.feeType' }
       });
 
-    const collections = await FeeCollection.find();
+    const collections = await FeeCollection.find(colQuery);
     const studentMap = {};
 
     assignedFees.forEach(record => {

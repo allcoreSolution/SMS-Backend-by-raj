@@ -39,13 +39,15 @@ exports.getAccountsDashboard = async (req, res) => {
       bankAccountFilter = { tenant: tenantId };
     }
 
-    // 1. Fee collections today & this month
+    // 1. Fee collections today & this month (excluding voided/cancelled receipts)
     const feeCollectionsToday = await FeeCollection.find({
       ...feeFilter,
+      status: { $ne: 'Cancelled' },
       createdAt: { $gte: startOfToday }
     });
     const feeCollectionsMonth = await FeeCollection.find({
       ...feeFilter,
+      status: { $ne: 'Cancelled' },
       createdAt: { $gte: startOfMonth }
     });
 
@@ -104,7 +106,7 @@ exports.getAccountsDashboard = async (req, res) => {
       const mEnd = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59);
 
       const mIncomes = await Income.find({ date: { $gte: mStart, $lte: mEnd }, ...incomeBaseFilter });
-      const mFee = await FeeCollection.find({ createdAt: { $gte: mStart, $lte: mEnd }, ...feeFilter });
+      const mFee = await FeeCollection.find({ createdAt: { $gte: mStart, $lte: mEnd }, status: { $ne: 'Cancelled' }, ...feeFilter });
       const mExpenses = await Expense.find({ date: { $gte: mStart, $lte: mEnd }, ...expenseBaseFilter });
 
       const mIncTotal = mIncomes.reduce((s, x) => s + (x.amount || 0), 0) + mFee.reduce((s, x) => s + (x.amountPaid || 0), 0);

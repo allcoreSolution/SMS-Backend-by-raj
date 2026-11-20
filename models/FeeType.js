@@ -17,9 +17,16 @@ const feeTypeSchema = new mongoose.Schema({
   isActive: {
     type: Boolean,
     default: true,
+  },
+  tenant: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Tenant',
+    index: true,
   }
 }, {
   timestamps: true,
 });
+
+feeTypeSchema.index({ tenant: 1, name: 1 });
 
 module.exports = mongoose.model('FeeType', feeTypeSchema);
