@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const { 
   OnlineQuestion, 
   ChapterTopic, 
@@ -7,6 +8,64 @@ const {
 const Student = require('../models/Student');
 const AcademicClass = require('../models/AcademicClass');
 const AcademicSubject = require('../models/AcademicSubject');
+
+// Helper to safely resolve subject ObjectId and Subject Name
+const resolveSubjectInfo = async (subject, subjectName) => {
+  let subName = '';
+  if (typeof subject === 'string' && !mongoose.Types.ObjectId.isValid(subject) && subject.trim()) {
+    subName = subject.trim();
+  } else if (typeof subjectName === 'string' && subjectName.trim()) {
+    subName = subjectName.trim();
+  }
+
+  let validSubjectId = null;
+  if (subject && mongoose.Types.ObjectId.isValid(subject)) {
+    validSubjectId = new mongoose.Types.ObjectId(subject);
+    if (!subName) {
+      const doc = await AcademicSubject.findById(subject);
+      if (doc) subName = doc.subjectName || doc.name || '';
+    }
+  } else if (subName && subName !== 'General' && subName !== 'All') {
+    const found = await AcademicSubject.findOne({
+      $or: [
+        { subjectName: new RegExp(`^${subName}$`, 'i') },
+        { name: new RegExp(`^${subName}$`, 'i') }
+      ]
+    });
+    if (found) validSubjectId = found._id;
+  }
+
+  return { validSubjectId, subName: subName || 'General' };
+};
+
+// Helper to safely resolve class ObjectId and Class Name
+const resolveClassInfo = async (rawClass, className) => {
+  let clsName = '';
+  if (typeof rawClass === 'string' && !mongoose.Types.ObjectId.isValid(rawClass) && rawClass.trim()) {
+    clsName = rawClass.trim();
+  } else if (typeof className === 'string' && className.trim()) {
+    clsName = className.trim();
+  }
+
+  let validClassId = null;
+  if (rawClass && mongoose.Types.ObjectId.isValid(rawClass)) {
+    validClassId = new mongoose.Types.ObjectId(rawClass);
+    if (!clsName) {
+      const doc = await AcademicClass.findById(rawClass);
+      if (doc) clsName = doc.className || doc.name || '';
+    }
+  } else if (clsName && clsName !== 'All Classes' && clsName !== 'All') {
+    const found = await AcademicClass.findOne({
+      $or: [
+        { className: new RegExp(`^${clsName}$`, 'i') },
+        { name: new RegExp(`^${clsName}$`, 'i') }
+      ]
+    });
+    if (found) validClassId = found._id;
+  }
+
+  return { validClassId, clsName: clsName || 'All Classes' };
+};
 
 // Helper to format date and time nicely
 const formatDate = (d) => {
@@ -174,6 +233,7 @@ exports.createOnlineExam = async (req, res, next) => {
       subjectName,
       class: formClass,
       className,
+      academicClass,
       date,
       time,
       duration,
@@ -188,8 +248,9 @@ exports.createOnlineExam = async (req, res, next) => {
       maxStudents
     } = req.body;
 
-    const subName = subject || subjectName || 'General';
-    const clsName = formClass || className || 'All Classes';
+    const { validSubjectId, subName } = await resolveSubjectInfo(subject, subjectName);
+    const { validClassId, clsName } = await resolveClassInfo(formClass || academicClass, className);
+
     const durNum = parseInt(duration) || durationMinutes || 60;
     const marksNum = parseInt(marks) || totalMarks || 50;
 
@@ -202,7 +263,9 @@ exports.createOnlineExam = async (req, res, next) => {
 
     const newExam = await OnlineExam.create({
       title: title || 'Untitled Online Exam',
+      subject: validSubjectId,
       subjectName: subName,
+      academicClass: validClassId,
       className: clsName,
       date: date || formatDate(startTimeDate),
       time: time || formatTime(startTimeDate),
@@ -228,22 +291,37 @@ exports.createOnlineExam = async (req, res, next) => {
 exports.updateOnlineExam = async (req, res, next) => {
   try {
     const updates = { ...req.body };
-    if (updates.class) {
-      updates.className = updates.class;
-    }
-    if (updates.subject) {
-      updates.subjectName = updates.subject;
-    }
-    if (updates.marks) {
-      updates.totalMarks = parseInt(updates.marks);
+
+    const { validSubjectId, subName } = await resolveSubjectInfo(
+      updates.subject, 
+      updates.subjectName
+    );
+    const { validClassId, clsName } = await resolveClassInfo(
+      updates.class || updates.academicClass, 
+      updates.className
+    );
+
+    delete updates.class;
+    updates.subjectName = subName;
+    updates.className = clsName;
+    updates.subject = validSubjectId;
+    updates.academicClass = validClassId;
+
+    if (updates.marks || updates.totalMarks) {
+      updates.totalMarks = parseInt(updates.marks || updates.totalMarks);
       updates.passingMarks = Math.round(updates.totalMarks * 0.4);
     }
-    if (updates.duration) {
-      const durNum = parseInt(updates.duration);
+    if (updates.duration || updates.durationMinutes) {
+      const durNum = parseInt(updates.duration || updates.durationMinutes);
       if (!isNaN(durNum)) {
         updates.durationMinutes = durNum;
         updates.duration = `${durNum} min`;
       }
+    }
+    if (updates.date) {
+      const combined = updates.time ? `${updates.date}T${updates.time}:00` : updates.date;
+      const parsed = new Date(combined);
+      if (!isNaN(parsed.getTime())) updates.startTime = parsed;
     }
 
     const exam = await OnlineExam.findByIdAndUpdate(req.params.id, updates, { new: true });
@@ -356,6 +434,7 @@ exports.createQuestion = async (req, res, next) => {
       subjectName,
       class: formClass,
       className,
+      academicClass,
       topic,
       type,
       questionType,
@@ -369,9 +448,10 @@ exports.createQuestion = async (req, res, next) => {
       explanation
     } = req.body;
 
+    const { validSubjectId, subName } = await resolveSubjectInfo(subject, subjectName);
+    const { validClassId, clsName } = await resolveClassInfo(formClass || academicClass, className);
+
     const qText = question || text || 'Untitled Question';
-    const subName = subject || subjectName || 'General';
-    const clsName = formClass || className || 'Class X';
     const qType = type || questionType || 'MCQ';
     const diff = difficulty || difficultyLevel || 'Medium';
     const optList = Array.isArray(options) ? options : [];
@@ -392,7 +472,9 @@ exports.createQuestion = async (req, res, next) => {
       marks: parseInt(marks) || 1,
       difficultyLevel: diff,
       difficulty: diff,
+      academicClass: validClassId,
       className: clsName,
+      subject: validSubjectId,
       subjectName: subName,
       topic: topic || '',
       chapter: topic || '',
@@ -411,6 +493,7 @@ exports.updateQuestion = async (req, res, next) => {
       subjectName,
       class: formClass,
       className,
+      academicClass,
       topic,
       type,
       questionType,
@@ -429,8 +512,16 @@ exports.updateQuestion = async (req, res, next) => {
       updates.text = question || text;
       updates.question = question || text;
     }
-    if (subject || subjectName) updates.subjectName = subject || subjectName;
-    if (formClass || className) updates.className = formClass || className;
+    if (subject !== undefined || subjectName !== undefined) {
+      const { validSubjectId, subName } = await resolveSubjectInfo(subject, subjectName);
+      updates.subject = validSubjectId;
+      updates.subjectName = subName;
+    }
+    if (formClass !== undefined || className !== undefined || academicClass !== undefined) {
+      const { validClassId, clsName } = await resolveClassInfo(formClass || academicClass, className);
+      updates.academicClass = validClassId;
+      updates.className = clsName;
+    }
     if (topic !== undefined) {
       updates.topic = topic;
       updates.chapter = topic;
@@ -464,7 +555,18 @@ exports.bulkUploadQuestions = async (req, res, next) => {
     if (!questions || !Array.isArray(questions)) {
       return res.status(400).json({ success: false, message: 'Invalid questions array' });
     }
-    const inserted = await OnlineQuestion.insertMany(questions);
+    const sanitized = await Promise.all(questions.map(async (q) => {
+      const { validSubjectId, subName } = await resolveSubjectInfo(q.subject, q.subjectName);
+      const { validClassId, clsName } = await resolveClassInfo(q.class || q.academicClass, q.className);
+      const copy = { ...q };
+      delete copy.class;
+      copy.subject = validSubjectId;
+      copy.subjectName = subName;
+      copy.academicClass = validClassId;
+      copy.className = clsName;
+      return copy;
+    }));
+    const inserted = await OnlineQuestion.insertMany(sanitized);
     res.status(201).json({ success: true, count: inserted.length, data: inserted });
   } catch (error) { next(error); }
 };

@@ -117,17 +117,34 @@ exports.getStudentAttendance = async (req, res, next) => {
     try {
         const { studentId } = req.params;
         const { month, year, startDate, endDate } = req.query;
-        let query = { student: studentId };
+
+        let sId = studentId;
+        if (sId && !mongoose.Types.ObjectId.isValid(sId)) {
+          const Student = require('../models/Student');
+          const found = await Student.findOne({
+            $or: [
+              { admissionNo: { $regex: new RegExp(`^${sId}$`, 'i') } },
+              { aparId: { $regex: new RegExp(`^${sId}$`, 'i') } },
+              { studentEmail: { $regex: new RegExp(`^${sId}$`, 'i') } },
+              { studentPhone: sId }
+            ]
+          });
+          if (found) sId = found._id;
+        }
+
+        let query = { student: sId };
 
         if (startDate && endDate) {
             query.date = { $gte: new Date(startDate), $lte: new Date(endDate) };
         } else if (month && year) {
-            const startStr = `${year}-${month.toString().padStart(2, '0')}-01`;
-            const endStr = new Date(year, month, 0).toISOString().split('T')[0];
-            query.date = { $gte: new Date(startStr), $lte: new Date(endStr) };
+            const m = parseInt(month, 10);
+            const y = parseInt(year, 10);
+            const startDateObj = new Date(y, m - 1, 1, 0, 0, 0, 0);
+            const endDateObj = new Date(y, m, 0, 23, 59, 59, 999);
+            query.date = { $gte: startDateObj, $lte: endDateObj };
         }
 
-        const records = await Attendance.find(query).sort({ date: 1 });
+        const records = await Attendance.find(query).sort({ date: -1 });
         res.status(200).json({ success: true, count: records.length, data: records });
     } catch (error) { next(error); }
 };

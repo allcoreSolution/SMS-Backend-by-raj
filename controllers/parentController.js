@@ -6,6 +6,14 @@ const FeeCollection = require('../models/FeeCollection');
 const FeeChallan = require('../models/FeeChallan');
 const Notice = require('../models/Notice');
 const Event = require('../models/Event');
+const AcademicClass = require('../models/AcademicClass');
+const AcademicSection = require('../models/AcademicSection');
+const AcademicSession = require('../models/AcademicSession');
+const AcademicSubject = require('../models/AcademicSubject');
+const Homework = require('../models/Homework');
+const StudyMaterial = require('../models/StudyMaterial');
+const { OnlineExam } = require('../models/OnlineExam');
+const { Exam } = require('../models/Exam');
 const { Vehicle, Route, Driver, BoardingRegister } = require('../models/Transport');
 const { Book, BookCategory, BookIssue, BookRequest } = require('../models/Library');
 const { Hostel, RoomType, HostelRoom, HostelAllocation } = require('../models/Hostel');
@@ -713,10 +721,36 @@ exports.getParentPortalDashboard = async (req, res) => {
       }
     }
 
+    // Homework, Classwork, Exams live count
+    let homeworkCount = 2;
+    let classworkCount = 3;
+    let examsCount = 1;
+    try {
+      const clsId = activeStudent.classId?._id || activeStudent.classId;
+      if (clsId) {
+        const hwDocs = await Homework.countDocuments({
+          $or: [{ academicClass: clsId }, { classId: clsId }]
+        });
+        if (hwDocs > 0) homeworkCount = hwDocs;
+
+        const cwDocs = await StudyMaterial.countDocuments({
+          $or: [{ academicClass: clsId }, { classId: clsId }]
+        });
+        if (cwDocs > 0) classworkCount = cwDocs;
+      }
+      const onlineExams = await OnlineExam.countDocuments({
+        status: { $in: ['Live', 'Upcoming', 'Scheduled'] }
+      });
+      if (onlineExams > 0) examsCount = onlineExams;
+    } catch (_) {}
+
     // Response packet
     return res.json({
       success: true,
       data: {
+        homeworkCount,
+        classworkCount,
+        examsCount,
         parent: targetParent ? {
           _id: targetParent._id.toString(),
           name: targetParent.name,

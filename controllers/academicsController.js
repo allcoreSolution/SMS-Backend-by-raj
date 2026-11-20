@@ -191,7 +191,12 @@ exports.deleteSection = async (req, res, next) => {
 // ======================== SUBJECTS ========================
 exports.createSubject = async (req, res, next) => {
   try {
-    const newSubject = await AcademicSubject.create(req.body);
+    const data = { ...req.body };
+    if (!data.subjectCode && data.subjectName) {
+      const prefix = data.subjectName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase();
+      data.subjectCode = `${prefix || 'SUB'}-${Math.floor(100 + Math.random() * 900)}`;
+    }
+    const newSubject = await AcademicSubject.create(data);
     res.status(201).json({ success: true, data: newSubject });
   } catch (error) { next(error); }
 };
