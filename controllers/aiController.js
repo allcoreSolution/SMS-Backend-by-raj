@@ -1709,52 +1709,169 @@ Return ONLY valid JSON matching this schema:
       }
     }
 
-    // High-Quality Intelligent Curriculum Engine (100% Free & Unlimited Fallback)
+    // Helper: Subject Detector
+    const detectSubjectCategory = (sub = '', top = '') => {
+      const text = `${sub} ${top}`.toLowerCase();
+      if (
+        text.includes('comput') || text.includes('coding') || text.includes(' it') || 
+        text.includes('information tech') || text.includes('software') || text.includes('hardware') || 
+        text.includes('cyber') || text.includes('python') || text.includes(' ai') || 
+        text.includes('internet') || text.includes('program') || text.includes('cpu') || 
+        text.includes('keyboard') || text.includes('mouse') || text.includes('operating system')
+      ) return 'Computer Science';
+      if (text.includes('math') || text.includes('arith') || text.includes('algeb') || text.includes('geom') || text.includes('number')) return 'Mathematics';
+      if (text.includes('eng') || text.includes('grammar') || text.includes('prose') || text.includes('vocabulary')) return 'English';
+      if (text.includes('hindi') || text.includes('vyakaran')) return 'Hindi';
+      if (text.includes('social') || text.includes('sst') || text.includes('history') || text.includes('geograph')) return 'Social Studies';
+      return 'Science';
+    };
+
+    const category = detectSubjectCategory(subject, topic);
+
+    // High-Quality Intelligent Curriculum Engine
     const curriculumBanks = {
+      'Computer Science': {
+        mcqs: [
+          { q: "Which part of the computer is known as its 'Brain'?", opts: ["A) Monitor", "B) CPU (Central Processing Unit)", "C) Mouse", "D) Keyboard"], ans: "B", exp: "CPU processes all instructions and controls computer operations." },
+          { q: "Which of the following is an INPUT device used to enter text?", opts: ["A) Speaker", "B) Monitor", "C) Keyboard", "D) Printer"], ans: "C", exp: "Keyboard allows users to type letters, numbers, and commands into the computer." },
+          { q: "Which part of the computer looks like a TV screen and displays output?", opts: ["A) CPU", "B) Monitor", "C) Mouse", "D) UPS"], ans: "B", exp: "Monitor (Visual Display Unit) displays images, text, and videos." },
+          { q: "The physical parts of a computer that you can see and touch are called:", opts: ["A) Software", "B) Hardware", "C) Operating System", "D) Internet"], ans: "B", exp: "Hardware refers to tangible physical electronic components." },
+          { q: "Which device is used to point, click, and select items on the screen?", opts: ["A) Mouse", "B) Printer", "C) CPU", "D) Hard Disk"], ans: "A", exp: "A computer mouse is a handheld pointing input device." },
+          { q: "Which device keeps the computer working for some time when electricity goes off?", opts: ["A) CPU", "B) CD-ROM", "C) UPS (Uninterruptible Power Supply)", "D) Speaker"], ans: "C", exp: "UPS provides battery backup during unexpected power cuts." },
+          { q: "Which device is used to print your work and drawings on paper?", opts: ["A) Scanner", "B) Printer", "C) Microphone", "D) Projector"], ans: "B", exp: "Printer produces hard copy printouts on paper." },
+          { q: "Which key on the keyboard is the longest key and is used to give space?", opts: ["A) Enter key", "B) Spacebar", "C) Shift key", "D) Backspace key"], ans: "B", exp: "Spacebar is the longest key located at the bottom of the keyboard." },
+          { q: "Which key is pressed to move the cursor to the next new line?", opts: ["A) Caps Lock", "B) Escape key", "C) Enter key", "D) Ctrl key"], ans: "C", exp: "Enter key confirms actions or starts a new paragraph." },
+          { q: "Which tool in MS Paint is used to fill color in a closed drawing?", opts: ["A) Pencil tool", "B) Eraser tool", "C) Fill with Color tool", "D) Magnifier tool"], ans: "C", exp: "Fill with Color (paint bucket) colors inside enclosed borders." },
+          { q: "A small portable storage device that can be attached to a USB port is:", opts: ["A) Monitor", "B) Pen Drive / Flash Drive", "C) Mouse", "D) RAM"], ans: "B", exp: "Pen drive is lightweight portable flash storage." },
+          { q: "A set of instructions or programs that tells a computer what to do is:", opts: ["A) Hardware", "B) Software", "C) Keyboard", "D) Wire"], ans: "B", exp: "Software represents intangible computer programs and applications." },
+          { q: "Which of the following is an example of an Operating System?", opts: ["A) Microsoft Windows", "B) MS Paint", "C) Google Chrome", "D) Calculator"], ans: "A", exp: "Windows is a system operating software managing hardware and applications." },
+          { q: "A computer network that connects computers across the entire world is called:", opts: ["A) LAN", "B) Internet", "C) Bluetooth", "D) USB"], ans: "B", exp: "The Internet is the global network of interconnected computers." },
+          { q: "What does PC stand for in computer terminology?", opts: ["A) Private Computer", "B) Personal Computer", "C) Public Computer", "D) Powerful CPU"], ans: "B", exp: "PC refers to microcomputers designed for individual use." }
+        ],
+        short: [
+          { q: `What is a computer? Write any two essential characteristics of a computer.`, marks: 3, ans: "A computer is an electronic machine that accepts input data, processes it according to instructions, and produces meaningful output. Two key features: 1. High speed. 2. 100% accuracy.", scheme: "1.5 marks for definition, 1.5 marks for two features." },
+          { q: `Differentiate between Input Devices and Output Devices with two examples of each in topic "${topic}".`, marks: 3, ans: "Input devices feed data into the computer (e.g. Keyboard, Mouse). Output devices display or print results generated by the computer (e.g. Monitor, Printer).", scheme: "1.5 marks for definition difference, 1.5 marks for examples." },
+          { q: `Explain the main functions of a CPU. Name its three major internal units.`, marks: 3, ans: "CPU (Central Processing Unit) performs all calculations and controls other components. Its three units are: 1. ALU (Arithmetic Logic Unit). 2. CU (Control Unit). 3. MU (Memory Unit).", scheme: "1.5 marks for role, 1.5 marks for 3 units." },
+          { q: `What is Computer Hardware? Name three hardware components found in a school computer lab.`, marks: 3, ans: "Hardware refers to physical parts of a computer system that can be touched and seen. Examples: Monitor, System Unit (CPU box), Keyboard, Mouse, and Printer.", scheme: "1.5 marks for definition, 1.5 marks for 3 examples." },
+          { q: `What is Computer Software? Differentiate between System Software and Application Software.`, marks: 3, ans: "Software is a collection of programs and instructions. System Software manages computer hardware (e.g. Windows OS). Application Software performs specific user tasks (e.g. MS Paint, Calculator).", scheme: "1 mark for software definition, 2 marks for distinction." },
+          { q: `Describe the role of the Mouse. What happens when you perform Left Click, Right Click, and Double Click?`, marks: 3, ans: "Left Click selects an item. Double Click opens a file or program. Right Click displays a shortcut context menu with options.", scheme: "1 mark each for correct explanation of all 3 click types." },
+          { q: `What is a Keyboard? Explain the functions of the Spacebar, Enter key, and Backspace key.`, marks: 3, ans: "A keyboard is an input device with alphanumeric keys. Spacebar: inserts blank spaces. Enter key: moves to the next line. Backspace: deletes characters to the left.", scheme: "1 mark for keyboard role, 2 marks for key functions." },
+          { q: `What is a Monitor? Name the two primary types of monitors used with desktop computers.`, marks: 3, ans: "A monitor is an output device that displays visual text and graphics. Two main types: 1. CRT (Cathode Ray Tube) monitors. 2. LCD/LED flat-panel monitors.", scheme: "1.5 marks for monitor definition, 1.5 marks for types." },
+          { q: `What is a UPS? Explain why a UPS is important for a desktop computer.`, marks: 3, ans: "UPS stands for Uninterruptible Power Supply. It supplies battery backup during sudden power cuts, preventing unsaved work loss and hardware damage.", scheme: "1.5 marks for full form & meaning, 1.5 marks for importance." },
+          { q: `What are Storage Devices? Name any three secondary storage media used to save digital files.`, marks: 3, ans: "Storage devices preserve programs and files permanently. Examples: 1. Hard Disk Drive (HDD). 2. Pen Drive (USB Flash Drive). 3. Memory Card / SD Card.", scheme: "1.5 marks for concept, 1.5 marks for 3 examples." }
+        ],
+        long: [
+          { q: `Explain the Input - Process - Output (IPO) cycle of a computer with a neat labeled block diagram and a real-life example for "${topic}".`, marks: 5, ans: "1. Input: Entering data (e.g. typing 5 + 3 on keyboard). 2. Process: CPU calculates the sum (5 + 3 = 8). 3. Output: Result '8' is displayed on the monitor. Real life example: Making mango shake (Mangoes & milk = Input, Grinding in mixer = Process, Mango shake = Output).", scheme: "1.5 marks for block diagram, 2 marks for IPO explanation, 1.5 marks for real-world example." },
+          { q: `Describe the four primary functional units of a computer system in detail: Input Unit, CPU, Output Unit, and Storage Unit.`, marks: 5, ans: "1. Input Unit: Captures raw data (Keyboard/Mouse). 2. Processing Unit (CPU): Executes logic and arithmetic. 3. Output Unit: Presents processed results (Monitor/Printer). 4. Storage Unit: Retains data temporarily (RAM) and permanently (Hard Disk).", scheme: "1.25 marks for each of the 4 units with clear function and device examples." },
+          { q: `Differentiate between Computer Hardware and Computer Software in detail. Give four examples of each and explain their mutual dependency.`, marks: 5, ans: "Hardware is physical machinery (Keyboard, CPU, Monitor, RAM). Software is a collection of digital instructions (Windows, MS Paint, Word). Dependency: Hardware cannot function without software instructions; software requires hardware physical execution.", scheme: "2 marks for tabular difference, 2 marks for 4 examples each, 1 mark for dependency." },
+          { q: `Discuss the wide-ranging applications of computers in modern society across: (a) Schools & Education, (b) Hospitals, (c) Banks, (d) Railways/Airports, and (e) Entertainment.`, marks: 5, ans: "Schools: Smart classrooms and report cards. Hospitals: Medical diagnostics and patient records. Banks: ATM transactions and online banking. Transport: Reservation ticketing. Entertainment: Animated games and digital music.", scheme: "1 mark each for all 5 sectors." },
+          { q: `What are Computer Storage Devices? Explain the differences between Primary Memory (RAM & ROM) and Secondary Memory (Hard Disk & Pen Drive).`, marks: 5, ans: "Storage devices store digital data. Primary memory is fast and directly accessed by CPU; RAM is volatile (lost on power off) while ROM is non-volatile. Secondary memory is permanent, large capacity storage like Hard Disks and Pen Drives.", scheme: "1.5 marks for storage definition, 2 marks for RAM vs ROM, 1.5 marks for secondary storage." }
+        ]
+      },
       Mathematics: {
         mcqs: [
           { q: "What is the discriminant of the quadratic equation ax² + bx + c = 0?", opts: ["A) b² - 4ac", "B) b² + 4ac", "C) 2b - 4ac", "D) 4ac - b²"], ans: "A", exp: "Discriminant D = b² - 4ac determines the nature of roots." },
           { q: "If the common difference of an A.P. is 5, then what is a₁₈ - a₁₃?", opts: ["A) 5", "B) 20", "C) 25", "D) 30"], ans: "C", exp: "a₁₈ - a₁₃ = (a + 17d) - (a + 12d) = 5d = 5 × 5 = 25." },
           { q: "The probability of an impossible event is:", opts: ["A) 1", "B) 0", "C) 0.5", "D) Between 0 and 1"], ans: "B", exp: "An impossible event can never occur, so P(E) = 0." },
-          { q: "The value of sin²30° + cos²30° is equal to:", opts: ["A) 0", "B) 1/2", "C) 1", "D) √3/2"], ans: "C", exp: "By standard trigonometric identity, sin²θ + cos²θ = 1." },
-          { q: "The distance of point P(3, 4) from the origin is:", opts: ["A) 7 units", "B) 5 units", "C) 25 units", "D) 1 unit"], ans: "B", exp: "Distance = √(3² + 4²) = √(9 + 16) = √25 = 5 units." },
-          { q: "Which of the following is an irrational number?", opts: ["A) √4", "B) 3.14", "C) √7", "D) 22/7"], ans: "C", exp: "√7 cannot be expressed as p/q where p,q are integers." }
+          { q: "What is the place value of 7 in the number 75?", opts: ["A) 7", "B) 70", "C) 5", "D) 700"], ans: "B", exp: "7 is in tens place: 7 × 10 = 70." },
+          { q: "What is the value of 15 + 27?", opts: ["A) 42", "B) 32", "C) 52", "D) 40"], ans: "A", exp: "15 + 27 = 42." }
         ],
         short: [
           { q: `Find the roots of the quadratic equation 2x² - 7x + 3 = 0 by factorisation method for topic "${topic}".`, marks: 3, ans: "2x² - 6x - x + 3 = 0 => 2x(x - 3) - 1(x - 3) = 0 => (2x - 1)(x - 3) = 0. Roots are x = 1/2 and x = 3.", scheme: "1 mark for splitting middle term, 1 mark for factors, 1 mark for final roots." },
-          { q: `Find the 20th term from the last term of the AP: 3, 8, 13, ..., 253.`, marks: 3, ans: "Reverse AP: 253, 248, ..., 3. First term a=253, d=-5. a₂₀ = 253 + (20-1)(-5) = 253 - 95 = 158.", scheme: "1 mark for identifying reversed series, 2 marks for formula and calculation." },
-          { q: `Prove that tangents drawn from an external point to a circle are equal in length.`, marks: 3, ans: "Draw circle with center O, external point P with tangents PQ and PR. In triangles OPQ and OPR: OQ=OR (radii), OP=OP (common), ∠OQP=∠ORP=90°. Hence congruent by RHS, PQ=PR.", scheme: "1 mark for diagram and given, 2 marks for RHS congruency proof." },
-          { q: `Evaluate: (5cos²60° + 4sec²30° - tan²45°) / (sin²30° + cos²30°).`, marks: 3, ans: "Numerator: 5(1/2)² + 4(2/√3)² - (1)² = 5/4 + 16/3 - 1 = 67/12. Denominator: 1. Result = 67/12.", scheme: "1 mark for inserting correct values, 2 marks for step-by-step simplification." }
+          { q: `Write the number names for: (a) 48 (b) 75 (c) 92.`, marks: 3, ans: "(a) Forty-Eight (b) Seventy-Five (c) Ninety-Two.", scheme: "1 mark each for correct spelling." }
         ],
         long: [
-          { q: `State and prove Basic Proportionality Theorem (Thales Theorem). Apply it to find x in a given triangle where DE || BC.`, marks: 5, ans: "Statement: If a line is drawn parallel to one side of a triangle to intersect the other two sides in distinct points, the other two sides are divided in the same ratio. Proof: Area ratio method. Application: AD/DB = AE/EC.", scheme: "1 mark for statement and figure, 2.5 marks for proof, 1.5 marks for application." },
-          { q: `A solid toy is in the form of a hemisphere surmounted by a right circular cone. The height of the cone is 2 cm and diameter of the base is 4 cm. Determine the volume of the toy. (Take π = 3.14).`, marks: 5, ans: "Radius r = 2 cm, height of cone h = 2 cm. Volume = Vol of cone + Vol of hemisphere = (1/3)πr²h + (2/3)πr³ = (1/3)πr²(h + 2r) = (1/3) × 3.14 × 4 × (2 + 4) = 25.12 cm³.", scheme: "1 mark for formula breakdown, 2 marks for cone volume, 2 marks for hemisphere and total." }
+          { q: `State and prove Basic Proportionality Theorem (Thales Theorem). Apply it to find x in a given triangle where DE || BC.`, marks: 5, ans: "Statement: If a line is drawn parallel to one side of a triangle dividing the other two sides in equal ratio. Proof: Area ratio method. Application: AD/DB = AE/EC.", scheme: "1 mark for statement and figure, 2.5 marks for proof, 1.5 marks for application." }
         ]
       },
       Science: {
         mcqs: [
-          { q: "Which of the following processes involves a chemical reaction?", opts: ["A) Melting of ice", "B) Boiling of water", "C) Rusting of iron", "D) Evaporation of alcohol"], ans: "C", exp: "Rusting of iron forms hydrated iron(III) oxide (Fe₂O₃·xH₂O), which is a new chemical substance." },
-          { q: "The power of a convex lens with focal length 50 cm is:", opts: ["A) +2 D", "B) -2 D", "C) +0.5 D", "D) +5 D"], ans: "A", exp: "P = 1/f(in meters) = 1/0.50 = +2 Dioptres." },
-          { q: "Which part of the human eye controls the amount of light entering the eye?", opts: ["A) Cornea", "B) Retina", "C) Iris", "D) Ciliary muscles"], ans: "C", exp: "Iris regulates pupil size to control light ingress." },
-          { q: "The pH of a neutral solution at 25°C is:", opts: ["A) 0", "B) 14", "C) 7", "D) 1"], ans: "C", exp: "Neutral solutions have balanced [H⁺] and [OH⁻], yielding pH = 7." },
-          { q: "Which hormone regulates blood sugar levels in the human body?", opts: ["A) Thyroid", "B) Insulin", "C) Adrenaline", "D) Estrogen"], ans: "B", exp: "Insulin is secreted by beta cells of pancreas to lower blood glucose." }
+          { q: "Which part of a plant grows under the soil to absorb water and minerals?", opts: ["A) Stem", "B) Leaf", "C) Root", "D) Flower"], ans: "C", exp: "Roots anchor the plant into the ground and absorb moisture." },
+          { q: "Which animal is commonly known as the 'Ship of the Desert'?", opts: ["A) Horse", "B) Camel", "C) Elephant", "D) Lion"], ans: "B", exp: "Camels can survive long durations without water in deserts." },
+          { q: "How many primary sense organs do human beings possess?", opts: ["A) 4", "B) 5", "C) 6", "D) 3"], ans: "B", exp: "Eyes, ears, nose, tongue, and skin." }
         ],
         short: [
-          { q: `Why do stars twinkle while planets do not? Explain based on atmospheric refraction in topic "${topic}".`, marks: 3, ans: "Stars are point-sized distant sources; their light undergoes continuous atmospheric refraction causing fluctuating apparent position and brightness. Planets are closer and act as extended sources, averaging out refraction flickers.", scheme: "1.5 marks for point-source star explanation, 1.5 marks for extended-source planet explanation." },
-          { q: `Explain the concept of Redox reactions with one balanced chemical equation, identifying oxidising and reducing agents.`, marks: 3, ans: "CuO + H₂ -> Cu + H₂O. CuO is reduced to Cu (Oxidising agent). H₂ is oxidised to H₂O (Reducing agent).", scheme: "1 mark for definition, 1 mark for balanced equation, 1 mark for identifying agents." },
-          { q: `What are the essential differences between Aerobic and Anaerobic respiration? Mention products formed.`, marks: 3, ans: "Aerobic uses O₂, releases 38 ATP, products CO₂ + H₂O. Anaerobic occurs without O₂, releases 2 ATP, products Lactic acid or Ethanol + CO₂.", scheme: "1 mark for oxygen criteria, 1 mark for ATP yield, 1 mark for end products." },
-          { q: `State Ohm's Law. Draw a circuit diagram showing voltmeter, ammeter, and rheostat used to verify it.`, marks: 3, ans: "V ∝ I at constant temperature (V = IR). Circuit contains resistor in series with ammeter and cell, and voltmeter connected in parallel across resistor.", scheme: "1 mark for law statement and formula, 2 marks for neat labeled circuit diagram." }
+          { q: `Name the five sense organs and mention the primary function of each.`, marks: 3, ans: "Eyes (sight), Ears (hearing), Nose (smell), Tongue (taste), Skin (touch).", scheme: "0.5 marks per organ with function." }
         ],
         long: [
-          { q: `Describe the human digestive system with the aid of a labeled diagram. Explain the role of hydrochloric acid, pepsin, and bile juice.`, marks: 5, ans: "HCl creates acidic medium and kills bacteria. Pepsin digests proteins into peptones. Bile emulsifies large fat globules into smaller micelles and provides alkaline medium for pancreatic enzymes.", scheme: "2 marks for labeled diagram, 1 mark for stomach secretions, 2 marks for liver and bile action." },
-          { q: `What is electromagnetic induction? State Fleming's Right-Hand Rule and describe the working principle of an AC Generator.`, marks: 5, ans: "Production of induced current in a conductor due to change in magnetic flux. Fleming's RHR: Thumb (motion), Forefinger (field), Middle (induced current). Generator converts mechanical energy to electrical energy via rotating coil in magnetic field.", scheme: "1.5 marks for phenomenon and rule, 2 marks for generator principle and construction, 1.5 marks for working." }
+          { q: `Describe the main parts of a flowering plant with a neat labeled diagram.`, marks: 5, ans: "Roots: absorb water. Stem: support. Leaves: photosynthesis. Flower: reproduction.", scheme: "2 marks for diagram, 3 marks for function." }
         ]
       }
     };
 
-    const selectedBank = curriculumBanks[subject] || curriculumBanks.Science;
-    const mcqList = (selectedBank.mcqs || curriculumBanks.Science.mcqs).slice(0, numMCQ).map((item, idx) => ({
-      id: idx + 1,
+    const selectedBank = curriculumBanks[category] || curriculumBanks['Computer Science'];
+
+    // Procedural Generators to Guarantee Exact User Counts
+    const generateProceduralMCQ = (idx, seed) => {
+      if (category === 'Computer Science') {
+        const pool = [
+          { q: `In computer operations for "${topic}", which shortcut key is used to Save a document?`, opts: ["A) Ctrl + S", "B) Ctrl + P", "C) Ctrl + Z", "D) Alt + F4"], ans: "A", exp: "Ctrl + S saves the current document." },
+          { q: `Which of the following is true regarding computer calculations in "${topic}"?`, opts: ["A) Works with 100% computational accuracy", "B) Gets physically tired", "C) Has human emotions", "D) Forgets saved data"], ans: "A", exp: "Computers execute instructions without fatigue." },
+          { q: `What is the role of an Antivirus program on school computers?`, opts: ["A) Play video games", "B) Protect files from malicious viruses", "C) Paint pictures", "D) Record voice"], ans: "B", exp: "Antivirus protects system software." },
+          { q: `Which peripheral connects computers together in a local computer lab network?`, opts: ["A) Network Switch / Router", "B) Mouse Pad", "C) Scanner", "D) Speaker"], ans: "A", exp: "Routers and switches route digital packets." }
+        ];
+        return pool[seed % pool.length];
+      }
+      return {
+        q: `Regarding "${topic}", which core principle is most essential?`,
+        opts: ["A) Systematic foundational analysis", "B) Random estimation", "C) Skipping verification", "D) Memorizing without logic"],
+        ans: "A",
+        exp: "Systematic foundational study ensures complete conceptual mastery."
+      };
+    };
+
+    const generateProceduralShort = (idx, seed) => {
+      if (category === 'Computer Science') {
+        const pool = [
+          { q: `Explain the importance of organizing files into separate folders on a computer for topic "${topic}".`, ans: "Folders categorize related documents cleanly, preventing clutter and enabling fast file search.", scheme: "1.5 marks for definition, 1.5 marks for benefits." },
+          { q: `What is the difference between a Desktop computer and a Laptop computer?`, ans: "Desktops are stationary units with separate components. Laptops are compact, battery-powered portable machines.", scheme: "1.5 marks per difference." },
+          { q: `List three common input devices used in modern computer labs.`, ans: "1. Keyboard. 2. Optical Mouse. 3. Scanner / Webcam.", scheme: "1 mark per input device." },
+          { q: `Why should we never turn off a computer by directly pulling the electrical wall plug?`, ans: "Abrupt power disconnection can corrupt operating system files and damage storage disk heads.", scheme: "1.5 marks for OS corruption risk, 1.5 marks for hardware risk." }
+        ];
+        return pool[seed % pool.length];
+      }
+      return {
+        q: `Explain two essential principles of "${topic}" with practical real-world examples.`,
+        ans: "Structured analysis and foundational conceptual understanding are key.",
+        scheme: "1.5 marks per principle."
+      };
+    };
+
+    const generateProceduralLong = (idx, seed) => {
+      if (category === 'Computer Science') {
+        const pool = [
+          { q: `Discuss the role of Computers in modern society. Explain four distinct fields where computers have revolutionized work for "${topic}".`, ans: "1. Education: Smart classrooms. 2. Hospitals: Diagnostic MRI. 3. Banks: ATM networks. 4. Transport: Reservation ticketing.", scheme: "1.25 marks per application field." },
+          { q: `Explain the complete step-by-step workflow of how a computer processes an instruction from Input Unit to Storage.`, ans: "1. Input device captures raw data. 2. Data stored in RAM. 3. CPU executes arithmetic/logic. 4. Output displayed on monitor. 5. Persisted on disk.", scheme: "1 mark per process stage." },
+          { q: `What are Cyber Safety guidelines? Describe five essential security habits every student must observe.`, ans: "1. Keep passwords confidential. 2. Never open unknown links. 3. Run Antivirus. 4. Avoid sharing personal data. 5. Report cyber threats.", scheme: "1 mark per safety rule." }
+        ];
+        return pool[seed % pool.length];
+      }
+      return {
+        q: `Provide a comprehensive structured analysis of "${topic}" with step-by-step illustrations and conclusions.`,
+        ans: "Detailed explanation covering core axioms, step-by-step applications, and practical insights.",
+        scheme: "2.5 marks for foundational theory, 2.5 marks for applied analysis."
+      };
+    };
+
+    const buildExactList = (baseList, count, generatorFn) => {
+      const list = [];
+      for (let i = 0; i < count; i++) {
+        if (i < baseList.length) {
+          list.push({ ...baseList[i] });
+        } else {
+          list.push(generatorFn(i + 1, i));
+        }
+      }
+      return list;
+    };
+
+    const rawMCQs = buildExactList(selectedBank.mcqs || [], numMCQ, generateProceduralMCQ);
+    const rawShorts = buildExactList(selectedBank.short || [], numShort, generateProceduralShort);
+    const rawLongs = buildExactList(selectedBank.long || [], numLong, generateProceduralLong);
+
+    let qCounter = 1;
+    const mcqList = rawMCQs.map((item) => ({
+      id: qCounter++,
       question: item.q,
       options: item.opts,
       answer: item.ans,
@@ -1762,20 +1879,20 @@ Return ONLY valid JSON matching this schema:
       explanation: item.exp
     }));
 
-    const shortList = (selectedBank.short || curriculumBanks.Science.short).slice(0, numShort).map((item, idx) => ({
-      id: numMCQ + idx + 1,
+    const shortList = rawShorts.map((item) => ({
+      id: qCounter++,
       question: item.q,
       marks: item.marks || 3,
       answer: item.ans,
-      markingScheme: item.scheme
+      markingScheme: item.markingScheme || item.scheme
     }));
 
-    const longList = (selectedBank.long || curriculumBanks.Science.long).slice(0, numLong).map((item, idx) => ({
-      id: numMCQ + numShort + idx + 1,
+    const longList = rawLongs.map((item) => ({
+      id: qCounter++,
       question: item.q,
       marks: item.marks || 5,
       answer: item.ans,
-      markingScheme: item.scheme
+      markingScheme: item.markingScheme || item.scheme
     }));
 
     const computedTotal = (mcqList.length * 1) + (shortList.length * 3) + (longList.length * 5);
@@ -1789,13 +1906,13 @@ Return ONLY valid JSON matching this schema:
         subject,
         topic,
         difficulty,
-        totalMarks: computedTotal || totalMarks,
+        totalMarks: computedTotal,
         timeAllowed,
         generalInstructions: [
           "1. This question paper contains three compulsory sections: Section A (MCQs), Section B (Short Answers), and Section C (Long Answers).",
-          "2. Section A questions carry 1 mark each. Choose the most appropriate option.",
-          "3. Section B questions carry 3 marks each. Word limit is approximately 50-80 words.",
-          "4. Section C questions carry 5 marks each. Word limit is approximately 120-150 words. Draw diagrams wherever applicable.",
+          `2. Section A contains ${mcqList.length} objective questions (1 Mark each).`,
+          `3. Section B contains ${shortList.length} short answer questions (3 Marks each).`,
+          `4. Section C contains ${longList.length} descriptive questions (5 Marks each).`,
           "5. Write legibly and write question numbers correctly."
         ],
         sectionA_MCQ: mcqList,
