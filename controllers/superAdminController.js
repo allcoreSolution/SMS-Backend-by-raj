@@ -24,6 +24,21 @@ async function getSuperAdminRole() {
   return role;
 }
 
+const findTenantByIdOrCode = async (param) => {
+  if (!param) return null;
+  const p = String(param).trim();
+  const queries = [
+    { schoolCode: p.toUpperCase() },
+    { schoolCode: p },
+    { shortCode: p.toLowerCase() },
+    { subdomain: p.toLowerCase() }
+  ];
+  if (mongoose.Types.ObjectId.isValid(p)) {
+    queries.unshift({ _id: p });
+  }
+  return await Tenant.findOne({ $or: queries });
+};
+
 /* Dashboard Analytics */
 exports.getDashboardAnalytics = async (req, res) => {
   try {
@@ -514,7 +529,7 @@ exports.suspendTenantWithGrace = async (req, res) => {
     const { tenantId } = req.params;
     const { status, suspensionReason, graceDays } = req.body;
 
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) {
       return res.status(404).json({ success: false, message: 'School not found' });
     }
@@ -653,7 +668,7 @@ exports.securityResetTenant = async (req, res) => {
     const { tenantId } = req.params;
     const { customPassword, revokeSessions } = req.body;
 
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) {
       return res.status(404).json({ success: false, message: 'School tenant not found' });
     }
@@ -713,7 +728,7 @@ exports.securityResetTenant = async (req, res) => {
 exports.getTenantBackup = async (req, res) => {
   try {
     const { tenantId } = req.params;
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) {
       return res.status(404).json({ success: false, message: 'School tenant not found' });
     }
@@ -764,7 +779,7 @@ exports.getTenantBackup = async (req, res) => {
 exports.getTenantAnalytics = async (req, res) => {
   try {
     const { tenantId } = req.params;
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
 
     const studentLimit = tenant.studentLimit || 2500;
@@ -832,7 +847,7 @@ exports.getTenantAnalytics = async (req, res) => {
 exports.getTenantBackupsList = async (req, res) => {
   try {
     const { tenantId } = req.params;
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
 
     // Seed initial backup if list is empty
@@ -869,7 +884,7 @@ exports.getTenantBackupsList = async (req, res) => {
 exports.createTenantBackupSnapshot = async (req, res) => {
   try {
     const { tenantId } = req.params;
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
 
     const newSnapshot = {
@@ -909,7 +924,7 @@ exports.createTenantBackupSnapshot = async (req, res) => {
 exports.getTenantExplorerData = async (req, res) => {
   try {
     const { tenantId } = req.params;
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
 
     const enrolled = tenant.studentsCount || 1420;
@@ -938,7 +953,7 @@ exports.getTenantExplorerData = async (req, res) => {
 exports.getTenantBillingProfile = async (req, res) => {
   try {
     const { tenantId } = req.params;
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
 
     if (!tenant.billingInvoices || tenant.billingInvoices.length === 0) {
@@ -979,7 +994,7 @@ exports.recordTenantBillingPayment = async (req, res) => {
   try {
     const { tenantId } = req.params;
     const { amount, paidAmount, paymentMethod, reference } = req.body;
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
 
     const invAmount = Number(amount) || 25000;
@@ -1032,7 +1047,7 @@ exports.recordTenantBillingPayment = async (req, res) => {
 exports.getTenantSettingsFull = async (req, res) => {
   try {
     const { tenantId } = req.params;
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
 
     res.json({
@@ -1093,7 +1108,7 @@ exports.updateTenantSettingsFull = async (req, res) => {
       moduleOverrides, customDomain, loginBranding, appBranding
     } = req.body;
 
-    const tenant = await Tenant.findById(tenantId);
+    const tenant = await findTenantByIdOrCode(tenantId);
     if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
 
     if (schoolName) tenant.schoolName = schoolName;
