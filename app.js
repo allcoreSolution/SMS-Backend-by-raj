@@ -90,6 +90,7 @@ const profileRoutes = require('./routes/profileRoutes');
 const teacherRoutes = require('./routes/teacherRoutes');
 const hpcRoutes = require('./routes/hpcRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const roleRoutes = require('./routes/roleRoutes');
 
 const app = express();
 
@@ -192,6 +193,8 @@ app.use('/api/tenant', tenantRoutes);
 app.use('/api/tenants', tenantRoutes);
 app.use('/api/plans', planRoutes);
 app.use('/api/settings', globalSettingRoutes);
+app.use('/api/roles', roleRoutes);
+app.use('/api/superadmin/roles', roleRoutes);
 app.use('/api/superadmin', superAdminRoutes);
 app.post('/api/superadmin/create-school-advanced', superAdminController.createSchoolAdvanced);
 app.post('/api/tenant/create-school-advanced', superAdminController.createSchoolAdvanced);

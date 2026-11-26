@@ -77,7 +77,20 @@ exports.getDashboardAnalytics = async (req, res) => {
 exports.getTeamMembers = async (req, res) => {
   try {
     const superRole = await getSuperAdminRole();
-    const admins = await User.find({ role: superRole._id })
+    const superRoles = await Role.find({
+      $or: [
+        { scope: 'superadmin' },
+        { name: { $in: ['SuperAdmin', 'super_admin', 'Super Admin', 'Admin'] } }
+      ]
+    });
+    const superRoleIds = superRoles.map((r) => r._id);
+
+    const admins = await User.find({
+      $or: [
+        { role: { $in: superRoleIds } },
+        { tenant: null }
+      ]
+    })
       .select('-password')
       .populate('role');
 
@@ -88,6 +101,8 @@ exports.getTeamMembers = async (req, res) => {
       email: u.email,
       phone: u.phone || '',
       role: (u.role && u.role.name) || 'SuperAdmin',
+      roleId: u.role ? u.role._id : superRole._id,
+      permissions: u.role?.permissions || ['all'],
       status: u.isActive === false ? 'Inactive' : 'Active',
       createdAt: u.createdAt,
     }));
@@ -100,7 +115,7 @@ exports.getTeamMembers = async (req, res) => {
 
 exports.addTeamMember = async (req, res) => {
   try {
-    const { name, email, password, phone, status } = req.body;
+    const { name, email, password, phone, status, role, roleId } = req.body;
 
     if (!email) {
       return res.status(400).json({ success: false, message: 'Email is required' });
@@ -114,7 +129,25 @@ exports.addTeamMember = async (req, res) => {
       });
     }
 
-    const superRole = await getSuperAdminRole();
+    // Resolve Role
+    let assignedRole = null;
+    if (roleId && mongoose.Types.ObjectId.isValid(roleId)) {
+      assignedRole = await Role.findById(roleId);
+    }
+    if (!assignedRole && role) {
+      assignedRole = await Role.findOne({
+        name: { $regex: new RegExp(`^${String(role).trim()}$`, 'i') },
+        scope: 'superadmin'
+      });
+      if (!assignedRole) {
+        assignedRole = await Role.findOne({
+          name: { $regex: new RegExp(`^${String(role).trim()}$`, 'i') }
+        });
+      }
+    }
+    if (!assignedRole) {
+      assignedRole = await getSuperAdminRole();
+    }
 
     // username REQUIRED — User model mein name field nahi hai
     const base = (name || email.split('@')[0] || 'admin')
@@ -128,8 +161,10 @@ exports.addTeamMember = async (req, res) => {
       username,                                    // required
       email: String(email).toLowerCase(),
       password: password || 'admin@123',
-      role: superRole._id,                         // ObjectId, NOT string
+      role: assignedRole._id,                      // ObjectId
+      phone: phone || '',
       isActive: status !== 'Inactive',
+      tenant: null
     });
 
     res.status(201).json({
@@ -139,7 +174,8 @@ exports.addTeamMember = async (req, res) => {
         name: name || newAdmin.username,
         email: newAdmin.email,
         phone: phone || '',
-        role: 'SuperAdmin',
+        role: assignedRole.name,
+        roleId: assignedRole._id,
         status: newAdmin.isActive ? 'Active' : 'Inactive',
         createdAt: newAdmin.createdAt,
       },
@@ -153,7 +189,7 @@ exports.addTeamMember = async (req, res) => {
 exports.updateTeamMember = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, email, status, password } = req.body;
+    const { name, email, status, password, phone, role, roleId } = req.body;
 
     const user = await User.findById(id);
     if (!user) {
@@ -164,22 +200,38 @@ exports.updateTeamMember = async (req, res) => {
     if (name) {
       user.username = String(name).trim().replace(/\s+/g, '_').toLowerCase();
     }
+    if (phone !== undefined) {
+      user.phone = phone;
+    }
     if (typeof status === 'string') {
       user.isActive = status !== 'Inactive';
     }
     if (password) user.password = password;
 
+    if (roleId && mongoose.Types.ObjectId.isValid(roleId)) {
+      user.role = roleId;
+    } else if (role) {
+      const foundRole = await Role.findOne({
+        name: { $regex: new RegExp(`^${String(role).trim()}$`, 'i') }
+      });
+      if (foundRole) user.role = foundRole._id;
+    }
+
     await user.save();
+    const populated = await User.findById(id).populate('role');
 
     res.json({
       success: true,
       data: {
-        _id: user._id,
-        name: name || user.username,
-        email: user.email,
-        status: user.isActive ? 'Active' : 'Inactive',
+        _id: populated._id,
+        name: name || populated.username,
+        email: populated.email,
+        phone: populated.phone || '',
+        role: (populated.role && populated.role.name) || 'SuperAdmin',
+        roleId: populated.role ? populated.role._id : null,
+        status: populated.isActive ? 'Active' : 'Inactive',
       },
-      message: 'Member updated',
+      message: 'Member updated successfully',
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
