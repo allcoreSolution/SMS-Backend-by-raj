@@ -1,8 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const tenantController = require('../controllers/tenantController');
+const superAdminController = require('../controllers/superAdminController');
 
 router.post('/register', tenantController.registerTenant);
+router.post('/create-school-advanced', superAdminController.createSchoolAdvanced);
 router.get('/list', tenantController.getTenants);
 
 // Newly added SuperAdmin specific routes (MUST BE ABOVE /:id)
