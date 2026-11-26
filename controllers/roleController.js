@@ -300,3 +300,271 @@ exports.deleteRole = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+/**
+ * 7. Get users assigned to roles (or filtered by roleId / scope)
+ */
+exports.getRoleUsers = async (req, res) => {
+  try {
+    const scope = (req.query.scope || (req.baseUrl.includes('superadmin') ? 'superadmin' : 'school')).toLowerCase();
+    const { roleId, search } = req.query;
+    const tenantId = req.tenantId || req.user?.tenant?._id || req.user?.tenant || null;
+
+    let query = {};
+    if (scope === 'superadmin') {
+      const superRoles = await Role.find({ scope: 'superadmin' });
+      const superRoleIds = superRoles.map((r) => r._id);
+      query = {
+        $or: [
+          { role: { $in: superRoleIds } },
+          { tenant: null }
+        ]
+      };
+    } else {
+      if (tenantId) {
+        query.tenant = tenantId;
+      }
+    }
+
+    if (roleId && mongoose.Types.ObjectId.isValid(roleId)) {
+      query.role = roleId;
+    }
+
+    if (search && search.trim()) {
+      const s = search.trim();
+      query.$or = [
+        { username: { $regex: s, $options: 'i' } },
+        { email: { $regex: s, $options: 'i' } },
+        { firstName: { $regex: s, $options: 'i' } },
+        { lastName: { $regex: s, $options: 'i' } }
+      ];
+    }
+
+    const users = await User.find(query)
+      .select('-password')
+      .populate('role')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const formatted = users.map((u) => ({
+      _id: u._id,
+      name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.username || u.email,
+      username: u.username,
+      email: u.email,
+      phone: u.phone || '',
+      role: (u.role && u.role.name) || 'Staff',
+      roleId: u.role ? u.role._id : null,
+      permissions: u.role?.permissions || [],
+      designation: u.designation || (u.role && u.role.name) || 'User',
+      department: u.department || 'General',
+      status: u.isActive === false ? 'Inactive' : 'Active',
+      createdAt: u.createdAt
+    }));
+
+    res.json({
+      success: true,
+      count: formatted.length,
+      scope,
+      data: formatted
+    });
+  } catch (error) {
+    console.error('getRoleUsers error:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * 8. Add a new user with role assignment
+ */
+exports.addRoleUser = async (req, res) => {
+  try {
+    const { name, email, username, password, phone, roleId, roleName, designation, department, status, scope } = req.body;
+
+    if (!email || !email.trim()) {
+      return res.status(400).json({ success: false, message: 'Email address is required' });
+    }
+    if (!name || !name.trim()) {
+      return res.status(400).json({ success: false, message: 'Full Name is required' });
+    }
+
+    const cleanEmail = email.toLowerCase().trim();
+    const existingUser = await User.findOne({ email: cleanEmail });
+    if (existingUser) {
+      return res.status(400).json({ success: false, message: 'User with this email already exists' });
+    }
+
+    const cleanScope = (scope || (req.baseUrl.includes('superadmin') ? 'superadmin' : 'school')).toLowerCase();
+    const tenantId = cleanScope === 'school' ? (req.tenantId || req.user?.tenant || null) : null;
+
+    // Resolve Role
+    let assignedRole = null;
+    if (roleId && mongoose.Types.ObjectId.isValid(roleId)) {
+      assignedRole = await Role.findById(roleId);
+    }
+    if (!assignedRole && roleName) {
+      assignedRole = await Role.findOne({
+        name: { $regex: new RegExp(`^${roleName.trim()}$`, 'i') },
+        scope: cleanScope
+      });
+    }
+    if (!assignedRole) {
+      // Default fallback role based on scope
+      assignedRole = await Role.findOne({
+        name: cleanScope === 'superadmin' ? 'SuperAdmin' : 'Staff',
+        scope: cleanScope
+      });
+      if (!assignedRole) {
+        assignedRole = await Role.findOne({ scope: cleanScope });
+      }
+    }
+
+    if (!assignedRole) {
+      return res.status(400).json({ success: false, message: 'No valid role found. Please select a role.' });
+    }
+
+    // Generate unique username
+    let finalUsername = (username && username.trim()) || '';
+    if (!finalUsername) {
+      const base = name.trim().replace(/\s+/g, '_').toLowerCase();
+      finalUsername = `${base}_${Date.now().toString().slice(-4)}`;
+    }
+    const usernameTaken = await User.findOne({ username: finalUsername });
+    if (usernameTaken) {
+      finalUsername = `${finalUsername}_${Date.now().toString().slice(-3)}`;
+    }
+
+    const nameParts = name.trim().split(' ');
+    const firstName = nameParts[0] || '';
+    const lastName = nameParts.slice(1).join(' ') || '';
+
+    const newUser = await User.create({
+      username: finalUsername,
+      email: cleanEmail,
+      password: password || 'admin@123',
+      role: assignedRole._id,
+      tenant: tenantId,
+      firstName,
+      lastName,
+      phone: phone || '',
+      designation: designation || assignedRole.name,
+      department: department || (cleanScope === 'superadmin' ? 'Platform Operations' : 'General Administration'),
+      isActive: status !== 'Inactive'
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `User "${firstName} ${lastName}".trim() added successfully with role "${assignedRole.name}"`,
+      data: {
+        _id: newUser._id,
+        name: `${newUser.firstName} ${newUser.lastName}`.trim() || newUser.username,
+        username: newUser.username,
+        email: newUser.email,
+        phone: newUser.phone,
+        role: assignedRole.name,
+        roleId: assignedRole._id,
+        status: newUser.isActive ? 'Active' : 'Inactive',
+        designation: newUser.designation,
+        department: newUser.department,
+        createdAt: newUser.createdAt
+      }
+    });
+  } catch (error) {
+    console.error('addRoleUser error:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * 9. Update existing role user
+ */
+exports.updateRoleUser = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, email, phone, roleId, roleName, designation, department, status, password } = req.body;
+
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    if (name && name.trim()) {
+      const parts = name.trim().split(' ');
+      user.firstName = parts[0] || '';
+      user.lastName = parts.slice(1).join(' ') || '';
+    }
+
+    if (email && email.trim()) {
+      user.email = email.toLowerCase().trim();
+    }
+    if (phone !== undefined) user.phone = phone;
+    if (designation !== undefined) user.designation = designation;
+    if (department !== undefined) user.department = department;
+    if (typeof status === 'string') {
+      user.isActive = status !== 'Inactive';
+    }
+    if (password && password.trim()) {
+      user.password = password.trim();
+    }
+
+    // Role update
+    if (roleId && mongoose.Types.ObjectId.isValid(roleId)) {
+      user.role = roleId;
+    } else if (roleName) {
+      const roleDoc = await Role.findOne({
+        name: { $regex: new RegExp(`^${roleName.trim()}$`, 'i') }
+      });
+      if (roleDoc) user.role = roleDoc._id;
+    }
+
+    await user.save();
+    const populated = await User.findById(id).populate('role');
+
+    res.json({
+      success: true,
+      message: 'User details updated successfully',
+      data: {
+        _id: populated._id,
+        name: `${populated.firstName || ''} ${populated.lastName || ''}`.trim() || populated.username,
+        username: populated.username,
+        email: populated.email,
+        phone: populated.phone || '',
+        role: (populated.role && populated.role.name) || 'Staff',
+        roleId: populated.role ? populated.role._id : null,
+        status: populated.isActive ? 'Active' : 'Inactive',
+        designation: populated.designation,
+        department: populated.department,
+      }
+    });
+  } catch (error) {
+    console.error('updateRoleUser error:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * 10. Delete a user
+ */
+exports.deleteRoleUser = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (req.user && String(req.user._id) === String(id)) {
+      return res.status(400).json({ success: false, message: 'You cannot delete your own active account.' });
+    }
+
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    await User.findByIdAndDelete(id);
+
+    res.json({
+      success: true,
+      message: `User account "${user.username || user.email}" deleted successfully.`
+    });
+  } catch (error) {
+    console.error('deleteRoleUser error:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
