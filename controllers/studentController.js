@@ -98,7 +98,8 @@ const createStudent = async (req, res) => {
 
     studentData.extraFields = extraFields;
 
-    const incomingTenant = req.body.tenant || req.body.tenantId || req.body.schoolId || req.tenantId || req.headers['x-tenant-id'] || req.user?.tenant;
+    // Multi-tenant resolution: check headers, body, query, tenant middleware, user object
+    const incomingTenant = req.headers['x-tenant-id'] || req.body.tenant || req.body.tenantId || req.body.schoolId || req.query.tenant || req.query.tenantId || req.tenantId || req.user?.tenant;
     if (incomingTenant) {
       try {
         const { resolveTenant } = require('../services/tenantResolver');
@@ -209,8 +210,8 @@ const getStudents = async (req, res) => {
     } = req.query;
 
     const query = {};
-    const rawTenant = req.user?.tenant || req.query.tenant || req.query.tenantId || req.headers['x-tenant-id'] || req.tenantId;
-    if (rawTenant && !req.isDemoAdmin) {
+    const rawTenant = req.headers['x-tenant-id'] || req.query.tenant || req.query.tenantId || req.tenantId || req.user?.tenant;
+    if (rawTenant) {
       try {
         const { resolveTenant } = require('../services/tenantResolver');
         const resolved = await resolveTenant(rawTenant);
@@ -280,21 +281,39 @@ const getStudents = async (req, res) => {
 // @route   GET /api/students/dashboard/stats
 const getStudentDashboardStats = async (req, res) => {
   try {
-    const total = await Student.countDocuments();
-    const activeStudents = await Student.countDocuments({ status: { $ne: 'Exited' } });
-    const exitedCount = await Student.countDocuments({ status: 'Exited' });
-    const onHoldCount = await Student.countDocuments({ status: 'On Hold' });
+    const rawTenant = req.headers['x-tenant-id'] || req.query.tenant || req.query.tenantId || req.tenantId || req.user?.tenant;
+    const baseQuery = {};
+    let tenantId = null;
+    if (rawTenant) {
+      try {
+        const { resolveTenant } = require('../services/tenantResolver');
+        const resolved = await resolveTenant(rawTenant);
+        if (resolved) {
+          tenantId = resolved.tenantId;
+          baseQuery.tenant = resolved.tenantId;
+        } else if (mongoose.Types.ObjectId.isValid(rawTenant)) {
+          tenantId = new mongoose.Types.ObjectId(rawTenant);
+          baseQuery.tenant = tenantId;
+        }
+      } catch (_) {}
+    }
+
+    const total = await Student.countDocuments(baseQuery);
+    const activeStudents = await Student.countDocuments({ ...baseQuery, status: { $ne: 'Exited' } });
+    const exitedCount = await Student.countDocuments({ ...baseQuery, status: 'Exited' });
+    const onHoldCount = await Student.countDocuments({ ...baseQuery, status: 'On Hold' });
 
     // Gender breakdown
-    const maleCount = await Student.countDocuments({ gender: 'Male' });
-    const femaleCount = await Student.countDocuments({ gender: 'Female' });
-    const otherCount = total - maleCount - femaleCount;
+    const maleCount = await Student.countDocuments({ ...baseQuery, gender: 'Male' });
+    const femaleCount = await Student.countDocuments({ ...baseQuery, gender: 'Female' });
+    const otherCount = Math.max(0, total - maleCount - femaleCount);
 
     // Class wise distribution
-    const classes = await AcademicClass.find().sort({ numericValue: 1 });
+    const classFilter = tenantId ? { tenant: tenantId } : {};
+    const classes = await AcademicClass.find(classFilter).sort({ numericValue: 1 });
     const classDistribution = await Promise.all(
       classes.map(async (c) => {
-        const count = await Student.countDocuments({ classId: c._id });
+        const count = await Student.countDocuments({ ...baseQuery, classId: c._id });
         return {
           id: c._id,
           name: c.className,
@@ -307,7 +326,7 @@ const getStudentDashboardStats = async (req, res) => {
     const houses = ['Red', 'Blue', 'Green', 'Yellow'];
     const houseDistribution = await Promise.all(
       houses.map(async (h) => {
-        const count = await Student.countDocuments({ house: new RegExp(`^${h}`, 'i') });
+        const count = await Student.countDocuments({ ...baseQuery, house: new RegExp(`^${h}`, 'i') });
         return { house: h, count };
       })
     );
@@ -316,20 +335,20 @@ const getStudentDashboardStats = async (req, res) => {
     const categories = ['General', 'OBC', 'SC', 'ST'];
     const categoryDistribution = await Promise.all(
       categories.map(async (cat) => {
-        const count = await Student.countDocuments({ category: new RegExp(`^${cat}`, 'i') });
+        const count = await Student.countDocuments({ ...baseQuery, category: new RegExp(`^${cat}`, 'i') });
         return { category: cat, count };
       })
     );
 
     // Recent 6 admissions
-    const recentStudents = await Student.find()
+    const recentStudents = await Student.find(baseQuery)
       .populate('classId', 'className')
       .populate('sectionId', 'sectionName')
       .sort({ createdAt: -1 })
       .limit(6);
 
     // Upcoming birthdays (current month & next month)
-    const allStudents = await Student.find({}, 'firstName lastName dateOfBirth classId').populate('classId', 'className');
+    const allStudents = await Student.find(baseQuery, 'firstName lastName dateOfBirth classId').populate('classId', 'className');
     const now = new Date();
     const currentMonth = now.getMonth();
     const upcomingBirthdays = allStudents
