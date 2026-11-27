@@ -462,9 +462,19 @@ const login = async (req, res) => {
             photo: staff.photo || (linkedUser ? linkedUser.photo : '') || '',
             avatar: staff.photo || (linkedUser ? linkedUser.avatar : '') || '',
             staffId: staff.staffId || staff.employeeCode || '',
-            role: staff.role?.name || 'Staff',
+            role: staff.role?.name || (linkedUser?.role ? linkedUser.role.name : 'Staff'),
+            roleId: staff.role?._id || (linkedUser?.role ? linkedUser.role._id : null),
             designation: staff.designation,
             department: staff.department,
+            permissions: (staff.role?.permissions && staff.role.permissions.length > 0)
+              ? staff.role.permissions
+              : (linkedUser?.role?.permissions && linkedUser.role.permissions.length > 0)
+                ? linkedUser.role.permissions
+                : (staff.designation === 'Teacher' || staff.role?.name === 'Teacher')
+                  ? ["academics.timetable.manage", "students.list.view", "students.attendance.manage", "students.behavior.manage", "exams.marks.entry", "online_exams.manage", "lesson_plan.submit", "ptm.remarks.manage"]
+                  : (staff.designation === 'Accountant' || staff.role?.name === 'Accountant')
+                    ? ["fees.structure.manage", "fees.collect.manage", "fees.challans.manage", "fees.assign.manage", "fees.due.view", "fees.discounts.manage", "accounts.income.manage", "accounts.expense.manage", "accounts.heads.manage", "accounts.bank.manage", "accounts.reports.view"]
+                    : ['all'],
             tenantId: staff.tenant || (linkedUser ? linkedUser.tenant : null),
             school: school,
             schoolName: school.name,
