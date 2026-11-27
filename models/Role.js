@@ -8,7 +8,7 @@ const roleSchema = new mongoose.Schema({
   },
   scope: {
     type: String,
-    enum: ['superadmin', 'school', 'global'],
+    enum: ['superadmin', 'school', 'global', 'branch'],
     default: 'school',
     index: true,
   },

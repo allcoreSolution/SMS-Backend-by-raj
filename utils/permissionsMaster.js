@@ -451,9 +451,52 @@ const DEFAULT_SCHOOL_ROLES = [
   }
 ];
 
+const DEFAULT_BRANCH_ROLES = [
+  {
+    name: "Super Admin",
+    scope: "branch",
+    isSystem: true,
+    description: "Trust executive with unrestricted multi-campus governance across all branches.",
+    permissions: ["all"]
+  },
+  {
+    name: "Regional Campus Director",
+    scope: "branch",
+    isSystem: false,
+    description: "Directs cluster of campuses, inspecting attendance, academic progress, and branch managers.",
+    permissions: [
+      "overview.view", "overview.kpis", "overview.export",
+      "branches.view", "branches.edit", "branches.status", "branches.launch",
+      "attendance.students.view", "attendance.staff.view", "attendance.trends.export",
+      "communications.view", "communications.broadcast"
+    ]
+  },
+  {
+    name: "Chief Financial Auditor",
+    scope: "branch",
+    isSystem: false,
+    description: "Audits cross-branch fee collections, defaulters, expenses, and invoices.",
+    permissions: [
+      "finances.fees.view", "finances.fees.audit", "finances.expense.view", "finances.expense.audit", "finances.export",
+      "payments.view", "payments.invoices"
+    ]
+  },
+  {
+    name: "Central Curriculum Coordinator",
+    scope: "branch",
+    isSystem: false,
+    description: "Oversees syllabus standardization, document templates, and circulars across campuses.",
+    permissions: [
+      "templates.view", "templates.create", "templates.edit", "templates.download",
+      "communications.view", "communications.broadcast"
+    ]
+  }
+];
+
 module.exports = {
   SUPERADMIN_PERMISSIONS,
   SCHOOL_PERMISSIONS,
   DEFAULT_SUPERADMIN_ROLES,
-  DEFAULT_SCHOOL_ROLES
+  DEFAULT_SCHOOL_ROLES,
+  DEFAULT_BRANCH_ROLES
 };

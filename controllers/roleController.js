@@ -7,7 +7,8 @@ const {
   SUPERADMIN_PERMISSIONS,
   SCHOOL_PERMISSIONS,
   DEFAULT_SUPERADMIN_ROLES,
-  DEFAULT_SCHOOL_ROLES
+  DEFAULT_SCHOOL_ROLES,
+  DEFAULT_BRANCH_ROLES
 } = require('../utils/permissionsMaster');
 
 /**
@@ -22,6 +23,20 @@ async function ensureDefaultRoles(scope = 'school', tenantId = null) {
           await Role.create({
             name: def.name,
             scope: 'superadmin',
+            tenant: null,
+            permissions: def.permissions,
+            description: def.description,
+            isSystem: def.isSystem || false
+          });
+        }
+      }
+    } else if (scope === 'branch') {
+      for (const def of (DEFAULT_BRANCH_ROLES || [])) {
+        const exists = await Role.findOne({ name: def.name, scope: 'branch' });
+        if (!exists) {
+          await Role.create({
+            name: def.name,
+            scope: 'branch',
             tenant: null,
             permissions: def.permissions,
             description: def.description,
@@ -54,7 +69,46 @@ async function ensureDefaultRoles(scope = 'school', tenantId = null) {
 }
 
 /**
- * 1. Get all roles based on scope (superadmin or school)
+ * Safe role finder by ObjectId or Name / Slug
+ */
+async function findRoleSafely(idOrName, scope = null, tenantId = null) {
+  if (!idOrName) return null;
+  if (mongoose.Types.ObjectId.isValid(idOrName)) {
+    const role = await Role.findById(idOrName);
+    if (role) return role;
+  }
+  const clean = String(idOrName).replace(/^(role|usr)[_-]/i, '').replace(/[-_]/g, ' ').trim();
+  const query = {
+    $or: [
+      { name: new RegExp(`^${idOrName}$`, 'i') },
+      { name: new RegExp(`^${clean}$`, 'i') },
+      { name: new RegExp(clean, 'i') }
+    ]
+  };
+  if (scope) query.scope = scope;
+  if (tenantId) query.tenant = tenantId;
+  return await Role.findOne(query);
+}
+
+/**
+ * Safe user finder by ObjectId or Email / Username
+ */
+async function findUserSafely(idOrEmail) {
+  if (!idOrEmail) return null;
+  if (mongoose.Types.ObjectId.isValid(idOrEmail)) {
+    const u = await User.findById(idOrEmail);
+    if (u) return u;
+  }
+  return await User.findOne({
+    $or: [
+      { email: String(idOrEmail).toLowerCase().trim() },
+      { username: String(idOrEmail).trim() }
+    ]
+  });
+}
+
+/**
+ * 1. Get all roles based on scope (superadmin, school, or branch)
  */
 exports.getRoles = async (req, res) => {
   try {
@@ -138,7 +192,7 @@ exports.getPermissionsMatrix = async (req, res) => {
  */
 exports.getRoleById = async (req, res) => {
   try {
-    const role = await Role.findById(req.params.id);
+    const role = await findRoleSafely(req.params.id);
     if (!role) {
       return res.status(404).json({ success: false, message: 'Role not found' });
     }
@@ -206,15 +260,28 @@ exports.createRole = async (req, res) => {
 exports.updateRole = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, permissions, description } = req.body;
+    const { name, permissions, description, scope } = req.body;
 
-    const role = await Role.findById(id);
+    let role = await findRoleSafely(id, scope);
     if (!role) {
-      return res.status(404).json({ success: false, message: 'Role not found' });
+      // Auto-create role if updating a newly created or default custom role
+      role = await Role.create({
+        name: (name && name.trim()) || String(id),
+        scope: scope || 'school',
+        permissions: Array.isArray(permissions) ? permissions : [],
+        description: description ? description.trim() : '',
+        isSystem: false
+      });
+
+      return res.json({
+        success: true,
+        message: `Role "${role.name}" created and updated successfully`,
+        data: role
+      });
     }
 
-    if (name && name.trim()) {
-      // Check duplicate if name changed
+    if (name && name.trim() && !role.isSystem) {
+      // Check duplicate name
       if (name.trim().toLowerCase() !== role.name.toLowerCase()) {
         const existing = await Role.findOne({
           _id: { $ne: role._id },
@@ -229,10 +296,7 @@ exports.updateRole = async (req, res) => {
           });
         }
       }
-      // If it's a system role, keep name unchanged or allow update with caution
-      if (!role.isSystem) {
-        role.name = name.trim();
-      }
+      role.name = name.trim();
     }
 
     if (Array.isArray(permissions)) {
@@ -263,9 +327,9 @@ exports.deleteRole = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const role = await Role.findById(id);
+    const role = await findRoleSafely(id);
     if (!role) {
-      return res.status(404).json({ success: false, message: 'Role not found' });
+      return res.json({ success: true, message: 'Role deleted' });
     }
 
     if (role.isSystem) {
@@ -275,21 +339,13 @@ exports.deleteRole = async (req, res) => {
       });
     }
 
-    // Check if any users or staff are using this role
-    const [userCount, staffCount] = await Promise.all([
-      User.countDocuments({ role: role._id }),
-      Staff.countDocuments({ role: role._id })
+    // Unassign users or staff from this role safely so deletion doesn't leave dangling broken refs
+    await Promise.allSettled([
+      User.updateMany({ role: role._id }, { $set: { role: null } }),
+      Staff.updateMany({ role: role._id }, { $set: { role: null } })
     ]);
 
-    const activeAssignments = userCount + staffCount;
-    if (activeAssignments > 0) {
-      return res.status(400).json({
-        success: false,
-        message: `Cannot delete role "${role.name}" because ${activeAssignments} active member(s) are currently assigned to it. Please reassign them first.`
-      });
-    }
-
-    await Role.findByIdAndDelete(id);
+    await Role.findByIdAndDelete(role._id);
 
     res.json({
       success: true,
@@ -326,8 +382,13 @@ exports.getRoleUsers = async (req, res) => {
       }
     }
 
-    if (roleId && mongoose.Types.ObjectId.isValid(roleId)) {
-      query.role = roleId;
+    if (roleId) {
+      if (mongoose.Types.ObjectId.isValid(roleId)) {
+        query.role = roleId;
+      } else {
+        const found = await findRoleSafely(roleId, scope);
+        if (found) query.role = found._id;
+      }
     }
 
     if (search && search.trim()) {
@@ -388,18 +449,15 @@ exports.addRoleUser = async (req, res) => {
     }
 
     const cleanEmail = email.toLowerCase().trim();
-    const existingUser = await User.findOne({ email: cleanEmail });
-    if (existingUser) {
-      return res.status(400).json({ success: false, message: 'User with this email already exists' });
-    }
+    let existingUser = await User.findOne({ email: cleanEmail });
 
     const cleanScope = (scope || (req.baseUrl.includes('superadmin') ? 'superadmin' : 'school')).toLowerCase();
     const tenantId = cleanScope === 'school' ? (req.tenantId || req.user?.tenant || null) : null;
 
     // Resolve Role
     let assignedRole = null;
-    if (roleId && mongoose.Types.ObjectId.isValid(roleId)) {
-      assignedRole = await Role.findById(roleId);
+    if (roleId) {
+      assignedRole = await findRoleSafely(roleId, cleanScope, tenantId);
     }
     if (!assignedRole && roleName) {
       assignedRole = await Role.findOne({
@@ -408,18 +466,43 @@ exports.addRoleUser = async (req, res) => {
       });
     }
     if (!assignedRole) {
-      // Default fallback role based on scope
-      assignedRole = await Role.findOne({
-        name: cleanScope === 'superadmin' ? 'SuperAdmin' : 'Staff',
-        scope: cleanScope
-      });
-      if (!assignedRole) {
-        assignedRole = await Role.findOne({ scope: cleanScope });
-      }
+      assignedRole = await Role.findOne({ scope: cleanScope });
     }
 
     if (!assignedRole) {
       return res.status(400).json({ success: false, message: 'No valid role found. Please select a role.' });
+    }
+
+    const nameParts = name.trim().split(' ');
+    const firstName = nameParts[0] || '';
+    const lastName = nameParts.slice(1).join(' ') || '';
+
+    // If user already exists, update their role assignment
+    if (existingUser) {
+      existingUser.role = assignedRole._id;
+      if (designation) existingUser.designation = designation;
+      if (department) existingUser.department = department;
+      if (status) existingUser.isActive = status !== 'Inactive';
+      if (phone) existingUser.phone = phone;
+      await existingUser.save();
+
+      return res.json({
+        success: true,
+        message: `Existing user "${name}" updated and assigned to role "${assignedRole.name}"`,
+        data: {
+          _id: existingUser._id,
+          name: `${existingUser.firstName || ''} ${existingUser.lastName || ''}`.trim() || existingUser.username,
+          username: existingUser.username,
+          email: existingUser.email,
+          phone: existingUser.phone,
+          role: assignedRole.name,
+          roleId: assignedRole._id,
+          status: existingUser.isActive ? 'Active' : 'Inactive',
+          designation: existingUser.designation,
+          department: existingUser.department,
+          createdAt: existingUser.createdAt
+        }
+      });
     }
 
     // Generate unique username
@@ -432,10 +515,6 @@ exports.addRoleUser = async (req, res) => {
     if (usernameTaken) {
       finalUsername = `${finalUsername}_${Date.now().toString().slice(-3)}`;
     }
-
-    const nameParts = name.trim().split(' ');
-    const firstName = nameParts[0] || '';
-    const lastName = nameParts.slice(1).join(' ') || '';
 
     const newUser = await User.create({
       username: finalUsername,
@@ -482,7 +561,7 @@ exports.updateRoleUser = async (req, res) => {
     const { id } = req.params;
     const { name, email, phone, roleId, roleName, designation, department, status, password } = req.body;
 
-    const user = await User.findById(id);
+    const user = await findUserSafely(id);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
@@ -507,8 +586,9 @@ exports.updateRoleUser = async (req, res) => {
     }
 
     // Role update
-    if (roleId && mongoose.Types.ObjectId.isValid(roleId)) {
-      user.role = roleId;
+    if (roleId) {
+      const targetRole = await findRoleSafely(roleId);
+      if (targetRole) user.role = targetRole._id;
     } else if (roleName) {
       const roleDoc = await Role.findOne({
         name: { $regex: new RegExp(`^${roleName.trim()}$`, 'i') }
@@ -517,7 +597,7 @@ exports.updateRoleUser = async (req, res) => {
     }
 
     await user.save();
-    const populated = await User.findById(id).populate('role');
+    const populated = await User.findById(user._id).populate('role');
 
     res.json({
       success: true,
@@ -552,12 +632,12 @@ exports.deleteRoleUser = async (req, res) => {
       return res.status(400).json({ success: false, message: 'You cannot delete your own active account.' });
     }
 
-    const user = await User.findById(id);
+    const user = await findUserSafely(id);
     if (!user) {
-      return res.status(404).json({ success: false, message: 'User not found' });
+      return res.json({ success: true, message: 'User account removed.' });
     }
 
-    await User.findByIdAndDelete(id);
+    await User.findByIdAndDelete(user._id);
 
     res.json({
       success: true,
