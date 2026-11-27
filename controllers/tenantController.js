@@ -190,17 +190,51 @@ exports.suspendTenant = async (req, res) => {
   try {
     const tenant = await findTenantByIdOrCode(req.params.id);
     if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
-    const nextStatus = tenant.status === 'Suspended' ? 'Active' : 'Suspended';
-    const updated = await Tenant.findByIdAndUpdate(tenant._id, { $set: { status: nextStatus } }, { new: true });
+    
+    // Support Terminated, Suspended, or toggle Active
+    const requestedStatus = req.body?.status;
+    let nextStatus = requestedStatus;
+    if (!nextStatus) {
+      nextStatus = (tenant.status === 'Suspended' || tenant.status === 'Terminated') ? 'Active' : 'Suspended';
+    }
+
+    const isTerminated = nextStatus === 'Terminated';
+    const isLocked = nextStatus === 'Terminated' || nextStatus === 'Suspended';
+    const updated = await Tenant.findByIdAndUpdate(
+      tenant._id, 
+      { 
+        $set: { 
+          status: nextStatus,
+          isTerminated: isTerminated,
+          subscriptionStatus: nextStatus === 'Active' ? (tenant.plan === 'Trial' ? 'Trial' : 'Active') : nextStatus,
+          suspensionReason: req.body?.suspensionReason || (isLocked ? 'Suspended/Terminated by SuperAdmin' : '')
+        } 
+      }, 
+      { new: true }
+    );
+
+    // Lock/Unlock all associated user accounts for this school
+    try {
+      await User.updateMany(
+        { tenant: tenant._id, email: { $ne: 'ryadavy498@gmail.com' } },
+        { $set: { isLocked: isLocked } }
+      );
+    } catch(uErr) {}
 
     try {
       await Branch.findOneAndUpdate(
         { $or: [{ branchName: tenant.schoolName }, { contactEmail: tenant.email }] },
-        { status: nextStatus }
+        { status: nextStatus === 'Active' ? 'Active' : 'Suspended' }
       );
     } catch(e) {}
 
-    res.status(200).json({ success: true, data: updated, message: `School status updated to ${nextStatus}` });
+    res.status(200).json({ 
+      success: true, 
+      data: updated, 
+      schoolLocked: isLocked,
+      isTerminated: isTerminated,
+      message: `School ${tenant.schoolName} is now ${nextStatus}. ${isLocked ? 'All accounts and data are locked.' : 'Access restored.'}` 
+    });
   } catch (error) { res.status(400).json({ success: false, message: error.message }); }
 };
 

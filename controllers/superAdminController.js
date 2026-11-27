@@ -586,8 +586,14 @@ exports.suspendTenantWithGrace = async (req, res) => {
       return res.status(404).json({ success: false, message: 'School not found' });
     }
 
-    const newStatus = status || (tenant.status === 'Suspended' ? 'Active' : 'Suspended');
+    const newStatus = status || (tenant.status === 'Suspended' || tenant.status === 'Terminated' ? 'Active' : 'Suspended');
+    const isTerminated = newStatus === 'Terminated';
+    const isLocked = newStatus === 'Suspended' || newStatus === 'Terminated';
+
     tenant.status = newStatus;
+    tenant.isTerminated = isTerminated;
+    tenant.subscriptionStatus = newStatus === 'Active' ? (tenant.plan === 'Trial' ? 'Trial' : 'Active') : newStatus;
+
     if (suspensionReason !== undefined) tenant.suspensionReason = suspensionReason;
     
     if (newStatus === 'Suspended' && graceDays && Number(graceDays) > 0) {
@@ -601,24 +607,33 @@ exports.suspendTenantWithGrace = async (req, res) => {
 
     await tenant.save();
 
+    // Lock/Unlock all associated user accounts for this school
+    try {
+      await User.updateMany(
+        { tenant: tenant._id, email: { $ne: 'ryadavy498@gmail.com' } },
+        { $set: { isLocked: isLocked } }
+      );
+    } catch (_) {}
+
     // Sync to branch
     try {
       await Branch.findOneAndUpdate(
         { $or: [{ branchName: tenant.schoolName }, { contactEmail: tenant.email }] },
-        { status: newStatus }
+        { status: newStatus === 'Active' ? 'Active' : 'Suspended' }
       );
     } catch (_) {}
 
     // Audit log
     try {
       await PlatformAuditLog.create({
-        action: newStatus === 'Suspended' ? 'TENANT_SUSPENDED' : 'TENANT_ACTIVATED',
+        action: newStatus === 'Terminated' ? 'TENANT_TERMINATED' : (newStatus === 'Suspended' ? 'TENANT_SUSPENDED' : 'TENANT_ACTIVATED'),
         targetType: 'Tenant',
         targetId: String(tenant._id),
         targetName: tenant.schoolName,
         actor: 'Super Admin (RAJ YADAV)',
         details: {
           reason: tenant.suspensionReason,
+          isTerminated: isTerminated,
           gracePeriodUntil: tenant.gracePeriodUntil
         }
       });
@@ -627,7 +642,9 @@ exports.suspendTenantWithGrace = async (req, res) => {
     res.json({
       success: true,
       data: tenant,
-      message: `School ${tenant.schoolName} is now ${newStatus}`
+      schoolLocked: isLocked,
+      isTerminated: isTerminated,
+      message: `School ${tenant.schoolName} is now ${newStatus}. ${isLocked ? 'All accounts and data are locked.' : 'Access restored.'}`
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

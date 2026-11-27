@@ -14,12 +14,18 @@ const resolveSchoolForAuth = async (entityDoc) => {
   let sLogo = entityDoc.schoolLogo || (entityDoc.extraFields && (typeof entityDoc.extraFields.get === 'function' ? entityDoc.extraFields.get('schoolLogo') : entityDoc.extraFields.schoolLogo));
   let sShort = entityDoc.schoolShortName || (entityDoc.extraFields && (typeof entityDoc.extraFields.get === 'function' ? entityDoc.extraFields.get('schoolShortName') : entityDoc.extraFields.schoolShortName));
 
+  let isSchoolLocked = false;
+  let isSchoolTerminated = false;
+  let trialInfo = { isTrial: true, daysRemaining: 30, isExpired: false, trialEndDate: null };
+
+  let resolvedTenantObj = null;
   if (entityDoc.tenant) {
     let t = entityDoc.tenant;
     if (!t.schoolName && (typeof t === 'string' || (typeof t === 'object' && t._bsontype) || (typeof t === 'object' && t.toString))) {
       t = await Tenant.findById(t);
     }
-    if (t && t.schoolName) {
+    if (t) {
+      resolvedTenantObj = t;
       sName = sName || t.schoolName;
       sLogo = sLogo || t.logoUrl;
       sShort = sShort || t.subdomain || t.schoolName;
@@ -31,11 +37,26 @@ const resolveSchoolForAuth = async (entityDoc) => {
     try {
       const staffDoc = await Staff.findOne({ email: entityDoc.email.toLowerCase() }).populate('tenant');
       if (staffDoc) {
+        if (!resolvedTenantObj && staffDoc.tenant) resolvedTenantObj = staffDoc.tenant;
         sName = staffDoc.schoolName || (staffDoc.tenant && staffDoc.tenant.schoolName) || sName;
         sLogo = staffDoc.schoolLogo || (staffDoc.tenant && staffDoc.tenant.logoUrl) || sLogo;
         sShort = staffDoc.schoolShortName || (staffDoc.tenant && (staffDoc.tenant.subdomain || staffDoc.tenant.schoolName)) || sShort;
       }
     } catch (_) {}
+  }
+
+  if (resolvedTenantObj) {
+    isSchoolTerminated = resolvedTenantObj.status === 'Terminated' || resolvedTenantObj.isTerminated === true;
+    isSchoolLocked = isSchoolTerminated || resolvedTenantObj.status === 'Suspended';
+    const tEnd = resolvedTenantObj.trialEndDate ? new Date(resolvedTenantObj.trialEndDate) : new Date(new Date(resolvedTenantObj.createdAt || Date.now()).getTime() + 30 * 24 * 60 * 60 * 1000);
+    const isTrial = resolvedTenantObj.isTrial !== false && (resolvedTenantObj.plan === 'Trial' || resolvedTenantObj.subscriptionStatus === 'Trial');
+    trialInfo = {
+      isTrial,
+      trialEndDate: tEnd,
+      daysRemaining: Math.max(0, Math.ceil((tEnd.getTime() - Date.now()) / (1000 * 60 * 60 * 24))),
+      isExpired: isTrial && (Date.now() > tEnd.getTime()),
+      plan: resolvedTenantObj.plan || 'Free Trial (1 Month)'
+    };
   }
 
   if (!sName) {
@@ -63,7 +84,10 @@ const resolveSchoolForAuth = async (entityDoc) => {
   return {
     name: (sName || 'All core').trim(),
     shortName: (sShort || 'Smart Campus').trim(),
-    logo: sLogo || null
+    logo: sLogo || null,
+    isTerminated: isSchoolTerminated,
+    isLocked: isSchoolLocked,
+    trialInfo
   };
 };
 const { Driver, Vehicle, Route } = require('../models/Transport');
@@ -492,6 +516,25 @@ const login = async (req, res) => {
       return res.status(401).json({ success: false, message: 'User account is inactive. Please contact admin.' });
     }
 
+    // Check if the associated School Tenant has been terminated or suspended by SuperAdmin
+    const userRoleStr = (user.role?.name || user.role || '').toString();
+    const isSuperAdminGlobal = userRoleStr === 'SuperAdmin' || user.email === 'ryadavy498@gmail.com';
+    if (!isSuperAdminGlobal && user.tenant) {
+      let tObj = user.tenant;
+      if (!tObj.status && mongoose.Types.ObjectId.isValid(tObj)) {
+        tObj = await Tenant.findById(tObj).catch(() => null);
+      }
+      if (tObj && (tObj.status === 'Terminated' || tObj.status === 'Suspended' || tObj.isTerminated === true)) {
+        return res.status(403).json({
+          success: false,
+          schoolLocked: true,
+          isTerminated: tObj.status === 'Terminated' || tObj.isTerminated === true,
+          status: tObj.status,
+          message: `This school account (${tObj.schoolName || 'Campus'}) has been ${tObj.status?.toLowerCase() || 'terminated'} by SuperAdmin. All functions and data access are locked. Contact SuperAdmin for reactivation.`
+        });
+      }
+    }
+
     // Check if password matches
     let isMatch = await user.comparePassword(password);
     if (!isMatch) {
@@ -538,6 +581,9 @@ const login = async (req, res) => {
         schoolName: school.name,
         schoolLogo: school.logo,
         schoolShortName: school.shortName,
+        trialInfo: school.trialInfo,
+        isTerminated: school.isTerminated || false,
+        schoolLocked: school.isLocked || false,
         token: generateToken(user._id),
       },
     });

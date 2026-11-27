@@ -132,17 +132,73 @@ const protect = async (req, res, next) => {
     
     // Multi-tenant resolution
     let resolvedTenantId = null;
+    let tenantDoc = null;
+    const TenantModel = require('../models/Tenant');
+
     if (user.tenant) {
-      resolvedTenantId = String(user.tenant._id || user.tenant);
+      if (typeof user.tenant === 'object' && user.tenant.schoolName) {
+        tenantDoc = user.tenant;
+        resolvedTenantId = String(tenantDoc._id);
+      } else {
+        resolvedTenantId = String(user.tenant._id || user.tenant);
+        tenantDoc = await TenantModel.findById(resolvedTenantId).catch(() => null);
+      }
     } else if (req.headers['x-tenant-id']) {
       try {
         const { resolveTenant } = require('../services/tenantResolver');
         const resolved = await resolveTenant(req.headers['x-tenant-id']);
-        if (resolved) resolvedTenantId = String(resolved.tenantId);
+        if (resolved) {
+          resolvedTenantId = String(resolved.tenantId);
+          tenantDoc = await TenantModel.findById(resolvedTenantId).catch(() => null);
+        }
       } catch (_) {}
     }
+
     req.tenantId = resolvedTenantId;
+    req.tenantDoc = tenantDoc;
     req.isDemoAdmin = (!resolvedTenantId || user.email === 'ryadavy498@gmail.com');
+
+    // 1. SuperAdmin Termination & Data Lockout Enforcement
+    const isGlobalSuperAdmin = req.userRole === 'SuperAdmin' || user.email === 'ryadavy498@gmail.com';
+    if (!isGlobalSuperAdmin && tenantDoc) {
+      const isSchoolLocked = tenantDoc.status === 'Terminated' || 
+                             tenantDoc.status === 'Suspended' || 
+                             tenantDoc.isTerminated === true;
+      if (isSchoolLocked) {
+        return res.status(403).json({
+          success: false,
+          schoolLocked: true,
+          isTerminated: tenantDoc.status === 'Terminated' || tenantDoc.isTerminated === true,
+          status: tenantDoc.status,
+          message: `This school account (${tenantDoc.schoolName || 'Institution'}) has been ${tenantDoc.status?.toLowerCase() || 'terminated'} by SuperAdmin. All functions and data access are locked. Contact SuperAdmin for reactivation.`
+        });
+      }
+
+      // 2. 1-Month (30 Days) Free Trial & Subscription Upgrade Paywall
+      const isTrial = tenantDoc.isTrial !== false && (tenantDoc.plan === 'Trial' || tenantDoc.subscriptionStatus === 'Trial' || !tenantDoc.subscriptionEnd);
+      const trialEndDate = tenantDoc.trialEndDate ? new Date(tenantDoc.trialEndDate) : new Date(new Date(tenantDoc.createdAt || Date.now()).getTime() + 30 * 24 * 60 * 60 * 1000);
+      const isTrialExpired = isTrial && (Date.now() > trialEndDate.getTime());
+      const daysRemaining = Math.max(0, Math.ceil((trialEndDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
+
+      req.trialInfo = {
+        isTrial,
+        isExpired: isTrialExpired,
+        daysRemaining,
+        trialEndDate
+      };
+
+      // Block modification operations if 30-day trial is expired and not on a paid plan
+      const path = req.originalUrl || req.url || '';
+      const isExemptPath = path.includes('/subscription') || path.includes('/billing') || path.includes('/payment') || path.includes('/auth/logout');
+      if (isTrialExpired && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !isExemptPath) {
+        return res.status(402).json({
+          success: false,
+          trialExpired: true,
+          message: 'Your 30-day free trial has expired. Please upgrade your subscription plan to continue using School ERP.'
+        });
+      }
+    }
+
     next();
   } catch (error) {
     return res.status(401).json({

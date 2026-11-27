@@ -9,12 +9,28 @@ const tenantSchema = new mongoose.Schema({
   subdomain: { type: String, sparse: true },
   slug: { type: String, sparse: true, lowercase: true, trim: true },
   plan: { type: String, default: 'Trial' },
-  status: { type: String, enum: ['Active', 'Inactive', 'Suspended', 'Pending'], default: 'Active' },
+  status: { type: String, enum: ['Active', 'Inactive', 'Suspended', 'Terminated', 'Pending'], default: 'Active' },
+  isTerminated: { type: Boolean, default: false },
   suspensionReason: { type: String, default: '' },
   gracePeriodUntil: { type: Date },
   gstin: { type: String, default: '' },
   validUntil: { type: Date },
   subscriptionEnd: { type: Date },
+  
+  // 1-Month Free Trial & Subscription Management
+  isTrial: { type: Boolean, default: true },
+  trialStartDate: { type: Date, default: Date.now },
+  trialEndDate: { 
+    type: Date, 
+    default: function() { 
+      return new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days free trial
+    } 
+  },
+  subscriptionStatus: { 
+    type: String, 
+    enum: ['Trial', 'Active', 'Expired', 'Terminated', 'Suspended'], 
+    default: 'Trial' 
+  },
   
   // Wallet / Quota for API usage
   smsQuota: { type: Number, default: 0 },
