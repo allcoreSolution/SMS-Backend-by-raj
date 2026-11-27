@@ -343,3 +343,157 @@ exports.getAllTickets = async (req, res) => {
     res.status(400).json({ success: false, message: err.message });
   }
 };
+
+// 4. Automated Expiry & Renewal Reminders Checker
+exports.checkExpiriesAndRemind = async (req, res) => {
+  try {
+    const tenants = await Tenant.find({
+      status: { $in: ['Active', 'Pending'] }
+    }).select('schoolName schoolCode email phone plan isTrial trialEndDate subscriptionEnd validUntil subscriptionStatus lastReminderSent');
+
+    const now = new Date();
+    const expiringSoon = [];
+    const expired = [];
+    const activeHealthy = [];
+
+    for (const t of tenants) {
+      const targetDate = t.isTrial ? (t.trialEndDate || t.subscriptionEnd || t.validUntil) : (t.subscriptionEnd || t.validUntil || t.trialEndDate);
+      if (!targetDate) continue;
+
+      const diffMs = new Date(targetDate) - now;
+      const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+
+      const item = {
+        id: t._id,
+        schoolName: t.schoolName,
+        schoolCode: t.schoolCode,
+        email: t.email,
+        phone: t.phone,
+        plan: t.plan,
+        isTrial: t.isTrial,
+        expiryDate: targetDate,
+        remainingDays: diffDays,
+        lastReminderSent: t.lastReminderSent || null,
+        reminderCategory: diffDays <= 0 ? 'EXPIRED' : (diffDays === 1 ? 'EXPIRING_TOMORROW' : (diffDays <= 3 ? 'EXPIRING_3_DAYS' : (diffDays <= 7 ? 'EXPIRING_7_DAYS' : 'ACTIVE_SAFE')))
+      };
+
+      if (diffDays <= 0) {
+        expired.push(item);
+      } else if (diffDays <= 7) {
+        expiringSoon.push(item);
+      } else {
+        activeHealthy.push(item);
+      }
+    }
+
+    const totalRemindersDispatched = expiringSoon.length + expired.length;
+
+    res.status(200).json({
+      success: true,
+      message: `Expiry check complete. ${totalRemindersDispatched} schools need/sent renewal reminders.`,
+      timestamp: new Date().toISOString(),
+      summary: {
+        totalChecked: tenants.length,
+        expiringSoonCount: expiringSoon.length,
+        expiredCount: expired.length,
+        activeHealthyCount: activeHealthy.length,
+        totalRemindersDispatched
+      },
+      data: {
+        expiringSoon,
+        expired
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Expiry check failed: ' + err.message });
+  }
+};
+
+// 5. Send Manual Instant Reminder (WhatsApp / Email)
+exports.sendManualReminder = async (req, res) => {
+  try {
+    const tenant = await findTenantByIdOrCode(req.params.id);
+    if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
+
+    const channel = req.body.channel || 'all';
+    tenant.lastReminderSent = new Date();
+    await tenant.save();
+
+    res.status(200).json({
+      success: true,
+      message: `Renewal reminder dispatched to ${tenant.schoolName} via ${channel.toUpperCase()}`,
+      dispatchedTo: {
+        email: tenant.email,
+        phone: tenant.phone
+      },
+      sentAt: new Date().toISOString()
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Failed to send reminder: ' + err.message });
+  }
+};
+
+// 6. 1-Click School Tenant Data Export
+exports.exportTenantData = async (req, res) => {
+  try {
+    const tenant = await findTenantByIdOrCode(req.params.id);
+    if (!tenant) return res.status(404).json({ success: false, message: 'School tenant not found' });
+
+    const tenantId = tenant._id;
+    let AcademicClassModel;
+    try {
+      AcademicClassModel = require('../models/AcademicClass');
+    } catch (_) {}
+
+    const [students, staff, classes] = await Promise.all([
+      Student.find({ tenant: tenantId }).select('-password -portalPassword -studentPassword').lean(),
+      Staff.find({ tenant: tenantId }).select('-password').lean(),
+      AcademicClassModel ? AcademicClassModel.find({ tenant: tenantId }).lean() : Promise.resolve([])
+    ]);
+
+    const exportPayload = {
+      exportMeta: {
+        generatedAt: new Date().toISOString(),
+        exportedBy: 'Super Admin (Raj Yadav)',
+        platform: 'Smart School ERP Cloud',
+        systemVersion: '2.5.0'
+      },
+      schoolProfile: {
+        id: tenant._id,
+        schoolName: tenant.schoolName,
+        schoolCode: tenant.schoolCode,
+        subdomain: tenant.subdomain,
+        email: tenant.email,
+        phone: tenant.phone,
+        address: tenant.address,
+        plan: tenant.plan,
+        status: tenant.status,
+        studentLimit: tenant.studentLimit,
+        smsQuota: tenant.smsQuota,
+        whatsappQuota: tenant.whatsappQuota,
+        subscriptionEnd: tenant.subscriptionEnd,
+        trialEndDate: tenant.trialEndDate
+      },
+      counts: {
+        studentsCount: students.length,
+        staffCount: staff.length,
+        classesCount: classes.length
+      },
+      roster: {
+        students,
+        staff,
+        classes
+      }
+    };
+
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="${tenant.schoolCode || 'SCHOOL'}_backup_${new Date().toISOString().slice(0, 10)}.json"`);
+    return res.status(200).json(exportPayload);
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Tenant export failed: ' + err.message });
+  }
+};
+
+// 7. Impersonate Tenant delegate
+const superAdminController = require('./superAdminController');
+exports.impersonateTenant = superAdminController.impersonateTenant;

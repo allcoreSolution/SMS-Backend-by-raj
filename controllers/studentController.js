@@ -2,6 +2,9 @@ const Student = require('../models/Student');
 const Attendance = require('../models/Attendance');
 const AcademicClass = require('../models/AcademicClass');
 const Parent = require('../models/Parent');
+const Tenant = require('../models/Tenant');
+const SaaSPlan = require('../models/SaaSPlan');
+const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
 
@@ -112,6 +115,42 @@ const createStudent = async (req, res) => {
           studentData.tenant = new mongoose.Types.ObjectId(incomingTenant);
         }
       } catch (_) {}
+    }
+
+    // 🔒 Student Capacity Hard-Limit Check
+    if (studentData.tenant) {
+      try {
+        const tenantDoc = await Tenant.findById(studentData.tenant);
+        if (tenantDoc) {
+          let limit = tenantDoc.studentLimit || 2500;
+          if (tenantDoc.plan) {
+            const planDoc = await SaaSPlan.findOne({ name: tenantDoc.plan });
+            if (planDoc && planDoc.maxStudents) {
+              limit = planDoc.maxStudents;
+            } else if (tenantDoc.plan.toLowerCase().includes('starter') || tenantDoc.plan.toLowerCase().includes('basic') || tenantDoc.plan.toLowerCase().includes('trial')) {
+              limit = tenantDoc.studentLimit || 500;
+            }
+          }
+
+          const currentCount = await Student.countDocuments({
+            tenant: studentData.tenant,
+            status: { $ne: 'deleted' }
+          });
+
+          if (currentCount >= limit) {
+            return res.status(403).json({
+              success: false,
+              code: 'STUDENT_CAPACITY_EXCEEDED',
+              message: `Student capacity hard-limit reached (${currentCount}/${limit}) under ${tenantDoc.plan || 'Current'} Plan. Upgrade plan in SuperAdmin to admit more students.`,
+              currentCount,
+              studentLimit: limit,
+              plan: tenantDoc.plan
+            });
+          }
+        }
+      } catch (capErr) {
+        console.warn('Student capacity hard-limit check warning:', capErr.message);
+      }
     }
 
     // Save student

@@ -11,6 +11,12 @@ router.get('/list', tenantController.getTenants);
 router.get('/stats', tenantController.getDashboardStats);
 router.put('/wallet/recharge', tenantController.rechargeWallet);
 router.get('/tickets', tenantController.getAllTickets);
+router.get('/expiries/check', tenantController.checkExpiriesAndRemind);
+router.post('/expiries/check', tenantController.checkExpiriesAndRemind);
+
+router.get('/:id/export', tenantController.exportTenantData);
+router.post('/:id/impersonate', tenantController.impersonateTenant);
+router.post('/:id/send-reminder', tenantController.sendManualReminder);
 
 router.get('/:id', tenantController.getTenantById);
 router.put('/:id', tenantController.updateTenant);
