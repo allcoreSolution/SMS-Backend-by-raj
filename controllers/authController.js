@@ -500,19 +500,22 @@ const login = async (req, res) => {
             photo: staff.photo || (linkedUser ? linkedUser.photo : '') || '',
             avatar: staff.photo || (linkedUser ? linkedUser.avatar : '') || '',
             staffId: staff.staffId || staff.employeeCode || '',
-            role: staff.role?.name || (linkedUser?.role ? linkedUser.role.name : 'Staff'),
-            roleId: staff.role?._id || (linkedUser?.role ? linkedUser.role._id : null),
+            role: linkedUser?.role?.name || staff.role?.name || 'Staff',
+            roleName: linkedUser?.role?.name || staff.role?.name || 'Staff',
+            roleId: linkedUser?.role?._id || staff.role?._id || null,
             designation: staff.designation,
             department: staff.department,
-            permissions: (staff.role?.permissions && staff.role.permissions.length > 0)
-              ? staff.role.permissions
-              : (linkedUser?.role?.permissions && linkedUser.role.permissions.length > 0)
-                ? linkedUser.role.permissions
-                : (staff.designation === 'Teacher' || staff.role?.name === 'Teacher')
-                  ? ["academics.timetable.manage", "students.list.view", "students.attendance.manage", "students.behavior.manage", "exams.marks.entry", "online_exams.manage", "lesson_plan.submit", "ptm.remarks.manage"]
-                  : (staff.designation === 'Accountant' || staff.role?.name === 'Accountant')
-                    ? ["fees.structure.manage", "fees.collect.manage", "fees.challans.manage", "fees.assign.manage", "fees.due.view", "fees.discounts.manage", "accounts.income.manage", "accounts.expense.manage", "accounts.heads.manage", "accounts.bank.manage", "accounts.reports.view"]
-                    : ['all'],
+            permissions: (linkedUser?.role?.permissions && linkedUser.role.permissions.length > 0)
+              ? linkedUser.role.permissions
+              : (staff.role?.permissions && staff.role.permissions.length > 0)
+                ? staff.role.permissions
+                : (['admin', 'superadmin'].includes(String(linkedUser?.role?.name || staff.role?.name || '').toLowerCase()))
+                  ? ['all']
+                  : (staff.designation === 'Teacher' || staff.role?.name === 'Teacher')
+                    ? ["academics.timetable.manage", "students.list.view", "students.attendance.manage", "students.behavior.manage", "exams.marks.entry", "online_exams.manage", "lesson_plan.submit", "ptm.remarks.manage"]
+                    : (staff.designation === 'Accountant' || staff.role?.name === 'Accountant')
+                      ? ["fees.structure.manage", "fees.collect.manage", "fees.challans.manage", "fees.assign.manage", "fees.due.view", "fees.discounts.manage", "accounts.income.manage", "accounts.expense.manage", "accounts.heads.manage", "accounts.bank.manage", "accounts.reports.view"]
+                      : [],
             tenantId: staff.tenant || (linkedUser ? linkedUser.tenant : null),
             school: school,
             schoolName: school.name,
@@ -588,7 +591,11 @@ const login = async (req, res) => {
         designation: staff?.designation || user.role?.name || 'Staff',
         department: staff?.department || 'Academics',
         role: user.role?.name || user.role || 'Admin',
-        permissions: user.role?.permissions || ['all'],
+        roleName: user.role?.name || user.role || 'Admin',
+        roleId: user.role?._id || null,
+        permissions: Array.isArray(user.role?.permissions)
+          ? user.role.permissions
+          : (['admin', 'superadmin'].includes(userRoleStr.toLowerCase()) ? ['all'] : []),
         tenantId: user.tenant ? user.tenant._id : null,
         tenant: user.tenant ? user.tenant : null,
         school: school,
@@ -982,9 +989,113 @@ const getActiveDriversList = async (req, res) => {
   }
 };
 
+// @desc    Get current authenticated user's latest role, permissions & tenant profile
+// @route   GET /api/auth/me
+// @access  Private
+const getMe = async (req, res) => {
+  try {
+    const authId = req.user?._id || req.userId;
+    if (!authId) {
+      return res.status(401).json({ success: false, message: 'Not authenticated' });
+    }
+
+    if (req.authModel === 'Staff') {
+      const staff = await Staff.findById(authId).populate('role').populate('tenant');
+      if (!staff) {
+        return res.status(404).json({ success: false, message: 'Staff account not found' });
+      }
+      const linkedUser = staff.email
+        ? await User.findOne({ email: staff.email.toLowerCase() }).populate('role').populate('tenant')
+        : null;
+      const effectiveRole = linkedUser?.role || staff.role;
+      const roleName = effectiveRole?.name || 'Staff';
+      const perms = Array.isArray(effectiveRole?.permissions)
+        ? effectiveRole.permissions
+        : (['admin', 'superadmin'].includes(String(roleName).toLowerCase()) ? ['all'] : []);
+      const school = await resolveSchoolForAuth(staff);
+
+      return res.json({
+        success: true,
+        data: {
+          _id: staff._id,
+          username: staff.staffId || staff.email,
+          name: staff.fullName,
+          fullName: staff.fullName,
+          email: staff.email,
+          phone: staff.phone,
+          photo: staff.photo || linkedUser?.photo || '',
+          avatar: staff.photo || linkedUser?.avatar || '',
+          staffId: staff.staffId || staff.employeeCode || '',
+          designation: staff.designation,
+          department: staff.department,
+          role: roleName,
+          roleName,
+          roleId: effectiveRole?._id || null,
+          permissions: perms,
+          tenantId: staff.tenant?._id || staff.tenant || linkedUser?.tenant?._id || linkedUser?.tenant || null,
+          tenant: staff.tenant || linkedUser?.tenant || null,
+          school,
+          schoolName: school.name,
+          schoolLogo: school.logo,
+          schoolShortName: school.shortName
+        }
+      });
+    }
+
+    const user = await User.findById(authId).populate('role').populate('tenant');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const staff = await Staff.findOne({
+      $or: [
+        { email: user.email?.toLowerCase() },
+        ...(user.username ? [{ staffId: user.username }] : [])
+      ]
+    }).populate('role');
+
+    const roleName = user.role?.name || staff?.role?.name || 'Staff';
+    const perms = Array.isArray(user.role?.permissions)
+      ? user.role.permissions
+      : Array.isArray(staff?.role?.permissions)
+        ? staff.role.permissions
+        : (['admin', 'superadmin'].includes(String(roleName).toLowerCase()) ? ['all'] : []);
+
+    const school = await resolveSchoolForAuth(user);
+    return res.json({
+      success: true,
+      data: {
+        _id: user._id,
+        username: user.username,
+        email: user.email,
+        name: staff?.fullName || (user.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : user.username),
+        fullName: staff?.fullName || (user.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : user.username),
+        photo: staff?.photo || user.photo || user.avatar || '',
+        avatar: staff?.photo || user.avatar || user.photo || '',
+        staffId: staff?.staffId || staff?.employeeCode || '',
+        designation: staff?.designation || user.designation || roleName,
+        department: staff?.department || user.department || 'Academics',
+        role: roleName,
+        roleName,
+        roleId: user.role?._id || staff?.role?._id || null,
+        permissions: perms,
+        tenantId: user.tenant?._id || user.tenant || staff?.tenant || null,
+        tenant: user.tenant || null,
+        school,
+        schoolName: school.name,
+        schoolLogo: school.logo,
+        schoolShortName: school.shortName
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 module.exports = {
   register,
   login,
+  getMe,
   createRole,
   getRoles,
   forgotPassword,

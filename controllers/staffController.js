@@ -451,7 +451,10 @@ const updateStaff = async (req, res) => {
           {
             ...(staff.photo ? { photo: staff.photo, avatar: staff.photo } : {}),
             ...(staff.fullName ? { fullName: staff.fullName, name: staff.fullName } : {}),
-            ...(staff.schoolName ? { schoolName: staff.schoolName } : {})
+            ...(staff.schoolName ? { schoolName: staff.schoolName } : {}),
+            ...(staffData.role ? { role: staff.role?._id || staffData.role } : {}),
+            ...(staffData.designation ? { designation: staffData.designation } : {}),
+            ...(staffData.department ? { department: staffData.department } : {})
           }
         );
       } catch (_) {}

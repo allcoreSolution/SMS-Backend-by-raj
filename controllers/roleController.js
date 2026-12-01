@@ -477,7 +477,7 @@ exports.addRoleUser = async (req, res) => {
     const firstName = nameParts[0] || '';
     const lastName = nameParts.slice(1).join(' ') || '';
 
-    // If user already exists, update their role assignment
+    // If user already exists, update their role assignment and keep linked Staff record synced
     if (existingUser) {
       existingUser.role = assignedRole._id;
       if (designation) existingUser.designation = designation;
@@ -485,6 +485,18 @@ exports.addRoleUser = async (req, res) => {
       if (status) existingUser.isActive = status !== 'Inactive';
       if (phone) existingUser.phone = phone;
       await existingUser.save();
+
+      await Staff.updateOne(
+        { email: cleanEmail },
+        {
+          $set: {
+            role: assignedRole._id,
+            ...(designation ? { designation } : {}),
+            ...(department ? { department } : {}),
+            ...(phone ? { phone } : {})
+          }
+        }
+      ).catch(() => {});
 
       return res.json({
         success: true,
@@ -586,18 +598,37 @@ exports.updateRoleUser = async (req, res) => {
     }
 
     // Role update
+    let assignedRoleId = null;
     if (roleId) {
       const targetRole = await findRoleSafely(roleId);
-      if (targetRole) user.role = targetRole._id;
+      if (targetRole) {
+        user.role = targetRole._id;
+        assignedRoleId = targetRole._id;
+      }
     } else if (roleName) {
       const roleDoc = await Role.findOne({
         name: { $regex: new RegExp(`^${roleName.trim()}$`, 'i') }
       });
-      if (roleDoc) user.role = roleDoc._id;
+      if (roleDoc) {
+        user.role = roleDoc._id;
+        assignedRoleId = roleDoc._id;
+      }
     }
 
     await user.save();
     const populated = await User.findById(user._id).populate('role');
+
+    // Sync role/details onto linked Staff profile so login & directories stay aligned
+    if (populated.email) {
+      const staffUpdate = {};
+      if (assignedRoleId) staffUpdate.role = assignedRoleId;
+      if (designation !== undefined) staffUpdate.designation = designation;
+      if (department !== undefined) staffUpdate.department = department;
+      if (phone !== undefined) staffUpdate.phone = phone;
+      if (Object.keys(staffUpdate).length > 0) {
+        await Staff.updateOne({ email: populated.email.toLowerCase() }, { $set: staffUpdate }).catch(() => {});
+      }
+    }
 
     res.json({
       success: true,

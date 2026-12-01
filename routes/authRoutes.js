@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   register,
   login,
+  getMe,
   createRole,
   getRoles,
   forgotPassword,
@@ -18,6 +19,7 @@ const { protect, checkPermission } = require('../middleware/authMiddleware');
 // Public routes
 router.post('/register', register);
 router.post('/login', login);
+router.get('/me', protect, getMe);
 router.get('/drivers', getActiveDriversList);
 router.get('/verify-qr', verifyQR);
 router.post('/verify-qr', verifyQR);
