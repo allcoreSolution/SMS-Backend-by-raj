@@ -114,11 +114,23 @@ const register = async (req, res) => {
       return res.status(400).json({ success: false, message: 'User already exists with this email or username' });
     }
 
-    // Find the role or auto-create it if it doesn't exist
-    const selectedRoleName = roleName || 'Teacher'; // Default role
-    let role = await Role.findOne({ name: selectedRoleName });
+    // Find the role (case-insensitive) or auto-create it if it doesn't exist
+    const selectedRoleName = (roleName || 'Teacher').trim();
+    const escapedRole = selectedRoleName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let role = await Role.findOne({ name: new RegExp(`^${escapedRole}$`, 'i') });
     if (!role) {
       role = await Role.create({ name: selectedRoleName, permissions: [], description: `Auto-generated ${selectedRoleName} role` });
+    }
+
+    // Resolve optional tenant association
+    let tenantId = null;
+    const rawTenant = req.body.tenant || req.body.tenantId || req.body.schoolId || req.headers['x-tenant-id'];
+    if (rawTenant) {
+      try {
+        const { resolveTenant } = require('../services/tenantResolver');
+        const resolved = await resolveTenant(rawTenant);
+        if (resolved) tenantId = resolved.tenantId;
+      } catch (_) {}
     }
 
     // Create user
@@ -127,6 +139,7 @@ const register = async (req, res) => {
       email,
       password,
       role: role._id,
+      ...(tenantId ? { tenant: tenantId } : {})
     });
 
     if (user) {
@@ -137,6 +150,7 @@ const register = async (req, res) => {
           username: user.username,
           email: user.email,
           role: selectedRoleName,
+          tenant: tenantId,
           token: generateToken(user._id),
         },
       });
