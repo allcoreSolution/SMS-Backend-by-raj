@@ -1275,22 +1275,46 @@ exports.createSchoolAdvanced = async (req, res) => {
 
     await tenant.save();
 
-    // Auto-create Admin User for this School
+    // Auto-create or sync Admin User for this School
     try {
-      let adminRole = await Role.findOne({ name: 'Admin' });
-      if (!adminRole) adminRole = await Role.create({ name: 'Admin', permissions: ['all'] });
-      
-      const user = new User({
-        username: adminEmail,
-        email: adminEmail,
-        password: adminPassword || 'School@123',
-        role: adminRole._id,
-        tenant: tenant._id,
-        schoolName: tenant.schoolName,
-        phone: adminPhone || ''
-      });
-      await user.save();
-    } catch (_) {}
+      let adminRole = await Role.findOne({ name: 'Admin', scope: 'school' }) || await Role.findOne({ name: 'Admin' });
+      if (!adminRole) adminRole = await Role.create({ name: 'Admin', scope: 'school', permissions: ['all'] });
+
+      const normalizedAdminEmail = String(adminEmail || '').trim().toLowerCase();
+      const rawAdminName = String(adminName || tenant.schoolName || 'School Admin').trim();
+      const nameParts = rawAdminName.split(/\s+/).filter(Boolean);
+      const firstName = nameParts[0] || 'School';
+      const lastName = nameParts.slice(1).join(' ') || 'Admin';
+
+      let user = normalizedAdminEmail ? await User.findOne({ email: normalizedAdminEmail }) : null;
+      if (user) {
+        user.tenant = tenant._id;
+        user.role = adminRole._id;
+        user.password = adminPassword || 'School@123';
+        user.firstName = firstName;
+        user.lastName = lastName;
+        user.phone = adminPhone || user.phone || '';
+        user.designation = user.designation || 'Head of Institution / Principal';
+        user.department = user.department || 'Administration';
+        await user.save();
+      } else if (normalizedAdminEmail) {
+        user = new User({
+          username: normalizedAdminEmail,
+          email: normalizedAdminEmail,
+          password: adminPassword || 'School@123',
+          firstName,
+          lastName,
+          phone: adminPhone || '',
+          designation: 'Head of Institution / Principal',
+          department: 'Administration',
+          role: adminRole._id,
+          tenant: tenant._id
+        });
+        await user.save();
+      }
+    } catch (adminCreateErr) {
+      console.warn('createSchoolAdvanced admin user sync notice:', adminCreateErr.message);
+    }
 
     // Audit log
     try {
