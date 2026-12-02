@@ -9,30 +9,36 @@ const {
   markChallanPaid,
   deleteChallan
 } = require('../controllers/feeChallanController');
-const { protect, checkPermission, checkStudentOrAdmin } = require('../middleware/authMiddleware');
+const { protect, authorizePermission, checkStudentOrAdmin } = require('../middleware/authMiddleware');
+const { isFullAdmin, hasPermission, getRoleName } = require('../utils/permissionUtils');
 const FeeChallan = require('../models/FeeChallan');
 
-// Custom helper to verify if student owns the challan they want to view
+// Custom helper to verify if student/parent owns the challan or caller has fees.view
 const checkChallanOwnerOrAdmin = async (req, res, next) => {
-  const roleName = req.user?.role?.name || req.user?.role || '';
-  if (roleName === 'Admin' || roleName === 'SuperAdmin') return next();
-  if (roleName === 'Teacher' && req.user.role?.permissions?.includes('view_students')) return next();
-  
+  if (isFullAdmin(req.user) || hasPermission(req.user, 'fees', 'view')) {
+    return next();
+  }
+  const roleName = getRoleName(req.user);
+
   try {
     const idOrNo = req.params.challanNo;
     const isObjectId = idOrNo && idOrNo.match(/^[0-9a-fA-F]{24}$/);
-    const query = isObjectId 
+    const query = isObjectId
       ? { $or: [{ _id: idOrNo }, { challanNo: idOrNo }] }
       : { challanNo: idOrNo };
 
     const challan = await FeeChallan.findOne(query).populate('student');
     if (!challan) return res.status(404).json({ success: false, message: 'Challan not found' });
-    
-    if (roleName === 'Student' && challan.student?.studentEmail === req.user?.email) {
+
+    const userEmail = String(req.user?.email || '').toLowerCase();
+    const studentEmail = String(challan.student?.studentEmail || challan.student?.email || '').toLowerCase();
+    const guardianEmail = String(challan.student?.guardianEmail || challan.student?.parentEmail || '').toLowerCase();
+
+    if ((roleName === 'Student' || roleName === 'Parent') && userEmail && (userEmail === studentEmail || userEmail === guardianEmail)) {
       return next();
     }
-    
-    return next();
+
+    return res.status(403).json({ success: false, message: 'Forbidden: You do not have permission to view this challan.' });
   } catch (e) {
     return res.status(500).json({ success: false, message: e.message });
   }
@@ -41,43 +47,16 @@ const checkChallanOwnerOrAdmin = async (req, res, next) => {
 // All routes require authentication
 router.use(protect);
 
-/**
- * @app_access Admin App (manage_finance)
- * @app_access Student App (None)
- * @app_access Teacher App (None)
- */
 router.route('/')
-  .post(checkPermission('manage_finance'), generateChallan)
-  .get(checkPermission('manage_finance'), getFeeChallans);
+  .post(authorizePermission('fees', 'create'), generateChallan)
+  .get(authorizePermission('fees', 'view'), getFeeChallans);
 
-/**
- * @app_access Admin App (manage_finance)
- * @app_access Student App (None)
- * @app_access Teacher App (None)
- */
 router.route('/:id')
-  .put(checkPermission('manage_finance'), updateChallan)
-  .delete(checkPermission('manage_finance'), deleteChallan);
+  .put(authorizePermission('fees', 'edit'), updateChallan)
+  .delete(authorizePermission('fees', 'delete'), deleteChallan);
 
-/**
- * @app_access Admin App (manage_finance)
- * @app_access Student App (None)
- * @app_access Teacher App (None)
- */
-router.patch('/:challanNo/pay', checkPermission('manage_finance'), markChallanPaid);
-
-/**
- * @app_access Admin App (manage_finance)
- * @app_access Student App (View own challans)
- * @app_access Teacher App (None)
- */
+router.patch('/:challanNo/pay', authorizePermission(['fees.collect.manage', 'fees.edit']), markChallanPaid);
 router.get('/student/:studentId', checkStudentOrAdmin, getFeeChallansByStudent);
-
-/**
- * @app_access Admin App (manage_finance)
- * @app_access Student App (View own challan details)
- * @app_access Teacher App (None)
- */
 router.get('/:challanNo', checkChallanOwnerOrAdmin, getFeeChallanByNo);
 
 module.exports = router;

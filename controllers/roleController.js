@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const Role = require('../models/Role');
 const User = require('../models/User');
 const Staff = require('../models/Staff');
+const { isGlobalSuperAdmin, isFullAdmin } = require('../utils/permissionUtils');
 const {
   SUPERADMIN_PERMISSIONS,
   SCHOOL_PERMISSIONS,
@@ -113,7 +114,19 @@ async function findUserSafely(idOrEmail) {
 exports.getRoles = async (req, res) => {
   try {
     const scope = (req.query.scope || (req.baseUrl.includes('superadmin') ? 'superadmin' : 'school')).toLowerCase();
-    const tenantId = req.tenantId || req.user?.tenant?._id || req.user?.tenant || null;
+    const isSuper = isGlobalSuperAdmin(req.user);
+
+    if (scope === 'superadmin' && !isSuper) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: Only SuperAdmin can view SuperAdmin roles.'
+      });
+    }
+
+    const userTenant = req.user?.tenant?._id || req.user?.tenant || null;
+    const tenantId = (!isSuper && userTenant)
+      ? userTenant
+      : (req.tenantId || userTenant || null);
 
     // Seed defaults if missing
     await ensureDefaultRoles(scope, tenantId);
@@ -172,6 +185,12 @@ exports.getRoles = async (req, res) => {
 exports.getPermissionsMatrix = async (req, res) => {
   try {
     const scope = (req.query.scope || 'school').toLowerCase();
+    if (scope === 'superadmin' && !isGlobalSuperAdmin(req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: Only SuperAdmin can inspect SuperAdmin permission matrix.'
+      });
+    }
     const matrix = scope === 'superadmin' ? SUPERADMIN_PERMISSIONS : SCHOOL_PERMISSIONS;
     
     const totalCount = matrix.reduce((acc, m) => acc + (m.permissions?.length || 0), 0);
@@ -196,6 +215,14 @@ exports.getRoleById = async (req, res) => {
     if (!role) {
       return res.status(404).json({ success: false, message: 'Role not found' });
     }
+    const isSuper = isGlobalSuperAdmin(req.user);
+    if (role.scope === 'superadmin' && !isSuper) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Cannot access SuperAdmin role.' });
+    }
+    const userTenant = req.user?.tenant?._id || req.user?.tenant || null;
+    if (!isSuper && userTenant && role.tenant && String(role.tenant) !== String(userTenant)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Role belongs to another school.' });
+    }
     res.json({ success: true, data: role });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -214,7 +241,14 @@ exports.createRole = async (req, res) => {
     }
 
     const cleanScope = (scope || 'school').toLowerCase();
-    const tenantId = cleanScope === 'school' ? (req.tenantId || req.user?.tenant || null) : null;
+    if (cleanScope === 'superadmin' && !isGlobalSuperAdmin(req.user) && req.userScope !== 'superadmin') {
+      return res.status(403).json({ success: false, message: 'Forbidden: Only SuperAdmin team can create global roles.' });
+    }
+    const sanitizedPerms = Array.isArray(permissions) ? permissions : [];
+    if ((sanitizedPerms.includes('*') || sanitizedPerms.includes('all')) && !isFullAdmin(req.user)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Only Admin/SuperAdmin can grant wildcard privileges.' });
+    }
+    const tenantId = cleanScope === 'school' ? (req.tenantId || req.user?.tenant?._id || req.user?.tenant || null) : null;
 
     // Check for duplicate in the same scope & tenant
     const duplicateQuery = {
@@ -234,7 +268,7 @@ exports.createRole = async (req, res) => {
       name: name.trim(),
       scope: cleanScope,
       tenant: tenantId,
-      permissions: Array.isArray(permissions) ? permissions : [],
+      permissions: sanitizedPerms,
       description: description ? description.trim() : '',
       isSystem: false
     });
@@ -264,10 +298,15 @@ exports.updateRole = async (req, res) => {
 
     let role = await findRoleSafely(id, scope);
     if (!role) {
+      const targetScope = (scope || 'school').toLowerCase();
+      if (targetScope === 'superadmin' && !isGlobalSuperAdmin(req.user) && req.userScope !== 'superadmin') {
+        return res.status(403).json({ success: false, message: 'Forbidden: Only SuperAdmin team can create global roles.' });
+      }
       // Auto-create role if updating a newly created or default custom role
       role = await Role.create({
         name: (name && name.trim()) || String(id),
-        scope: scope || 'school',
+        scope: targetScope,
+        tenant: targetScope === 'school' ? (req.tenantId || req.user?.tenant?._id || req.user?.tenant || null) : null,
         permissions: Array.isArray(permissions) ? permissions : [],
         description: description ? description.trim() : '',
         isSystem: false
@@ -278,6 +317,17 @@ exports.updateRole = async (req, res) => {
         message: `Role "${role.name}" created and updated successfully`,
         data: role
       });
+    }
+
+    // Scope & tenant isolation checks
+    if (role.scope === 'superadmin' && !isGlobalSuperAdmin(req.user) && req.userScope !== 'superadmin') {
+      return res.status(403).json({ success: false, message: 'Forbidden: Cannot modify SuperAdmin roles.' });
+    }
+    if (req.tenantId && role.tenant && String(role.tenant) !== String(req.tenantId) && !isGlobalSuperAdmin(req.user)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Cannot modify role belonging to another school tenant.' });
+    }
+    if (Array.isArray(permissions) && (permissions.includes('*') || permissions.includes('all')) && !isFullAdmin(req.user)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Cannot grant wildcard privileges.' });
     }
 
     if (name && name.trim() && !role.isSystem) {
@@ -332,6 +382,18 @@ exports.deleteRole = async (req, res) => {
       return res.json({ success: true, message: 'Role deleted' });
     }
 
+    const isSuper = isGlobalSuperAdmin(req.user);
+    if (role.scope === 'superadmin' && !isSuper) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Only SuperAdmin can delete SuperAdmin roles.' });
+    }
+    const userTenant = req.user?.tenant?._id || req.user?.tenant || null;
+    if (!isSuper && userTenant && role.tenant && String(role.tenant) !== String(userTenant)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Cannot delete a role belonging to another school.' });
+    }
+    if (!isSuper && !role.tenant) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Global template roles can only be modified or deleted by SuperAdmin.' });
+    }
+
     if (role.isSystem) {
       return res.status(400).json({
         success: false,
@@ -363,43 +425,56 @@ exports.deleteRole = async (req, res) => {
 exports.getRoleUsers = async (req, res) => {
   try {
     const scope = (req.query.scope || (req.baseUrl.includes('superadmin') ? 'superadmin' : 'school')).toLowerCase();
-    const { roleId, search } = req.query;
-    const tenantId = req.tenantId || req.user?.tenant?._id || req.user?.tenant || null;
+    const isSuper = isGlobalSuperAdmin(req.user);
+    if (scope === 'superadmin' && !isSuper) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: Only SuperAdmin can view SuperAdmin users.'
+      });
+    }
 
-    let query = {};
+    const { roleId, search } = req.query;
+    const userTenant = req.user?.tenant?._id || req.user?.tenant || null;
+    const tenantId = (!isSuper && userTenant)
+      ? userTenant
+      : (req.tenantId || userTenant || null);
+
+    const conditions = [];
     if (scope === 'superadmin') {
       const superRoles = await Role.find({ scope: 'superadmin' });
       const superRoleIds = superRoles.map((r) => r._id);
-      query = {
+      conditions.push({
         $or: [
           { role: { $in: superRoleIds } },
           { tenant: null }
         ]
-      };
-    } else {
-      if (tenantId) {
-        query.tenant = tenantId;
-      }
+      });
+    } else if (tenantId) {
+      conditions.push({ tenant: tenantId });
     }
 
     if (roleId) {
       if (mongoose.Types.ObjectId.isValid(roleId)) {
-        query.role = roleId;
+        conditions.push({ role: roleId });
       } else {
         const found = await findRoleSafely(roleId, scope);
-        if (found) query.role = found._id;
+        if (found) conditions.push({ role: found._id });
       }
     }
 
     if (search && search.trim()) {
       const s = search.trim();
-      query.$or = [
-        { username: { $regex: s, $options: 'i' } },
-        { email: { $regex: s, $options: 'i' } },
-        { firstName: { $regex: s, $options: 'i' } },
-        { lastName: { $regex: s, $options: 'i' } }
-      ];
+      conditions.push({
+        $or: [
+          { username: { $regex: s, $options: 'i' } },
+          { email: { $regex: s, $options: 'i' } },
+          { firstName: { $regex: s, $options: 'i' } },
+          { lastName: { $regex: s, $options: 'i' } }
+        ]
+      });
     }
+
+    const query = conditions.length > 0 ? { $and: conditions } : {};
 
     const users = await User.find(query)
       .select('-password')
@@ -578,6 +653,16 @@ exports.updateRoleUser = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
+    // Tenant isolation & anti-self-escalation checks
+    if ((roleId || roleName) && req.userId && String(user._id) === String(req.userId)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: You cannot modify your own role.' });
+    }
+    if (!isGlobalSuperAdmin(req.user)) {
+      if (req.tenantId && user.tenant && String(user.tenant) !== String(req.tenantId)) {
+        return res.status(403).json({ success: false, message: 'Forbidden: Cannot modify user from another school tenant.' });
+      }
+    }
+
     if (name && name.trim()) {
       const parts = name.trim().split(' ');
       user.firstName = parts[0] || '';
@@ -602,6 +687,12 @@ exports.updateRoleUser = async (req, res) => {
     if (roleId) {
       const targetRole = await findRoleSafely(roleId);
       if (targetRole) {
+        if (targetRole.scope === 'superadmin' && !isGlobalSuperAdmin(req.user) && req.userScope !== 'superadmin') {
+          return res.status(403).json({ success: false, message: 'Forbidden: Cannot assign SuperAdmin role.' });
+        }
+        if (!isGlobalSuperAdmin(req.user) && req.tenantId && targetRole.tenant && String(targetRole.tenant) !== String(req.tenantId)) {
+          return res.status(403).json({ success: false, message: 'Forbidden: Cannot assign role from another school tenant.' });
+        }
         user.role = targetRole._id;
         assignedRoleId = targetRole._id;
       }
@@ -610,6 +701,12 @@ exports.updateRoleUser = async (req, res) => {
         name: { $regex: new RegExp(`^${roleName.trim()}$`, 'i') }
       });
       if (roleDoc) {
+        if (roleDoc.scope === 'superadmin' && !isGlobalSuperAdmin(req.user) && req.userScope !== 'superadmin') {
+          return res.status(403).json({ success: false, message: 'Forbidden: Cannot assign SuperAdmin role.' });
+        }
+        if (!isGlobalSuperAdmin(req.user) && req.tenantId && roleDoc.tenant && String(roleDoc.tenant) !== String(req.tenantId)) {
+          return res.status(403).json({ success: false, message: 'Forbidden: Cannot assign role from another school tenant.' });
+        }
         user.role = roleDoc._id;
         assignedRoleId = roleDoc._id;
       }
@@ -666,6 +763,24 @@ exports.deleteRoleUser = async (req, res) => {
     const user = await findUserSafely(id);
     if (!user) {
       return res.json({ success: true, message: 'User account removed.' });
+    }
+
+    const isSuper = isGlobalSuperAdmin(req.user);
+    const requesterTenant = req.user?.tenant?._id || req.user?.tenant || null;
+    if (!isSuper) {
+      if (!user.tenant || (requesterTenant && String(user.tenant) !== String(requesterTenant))) {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden: Cannot delete a user outside your school.'
+        });
+      }
+      const populatedTarget = await User.findById(user._id).populate('role');
+      if (populatedTarget?.role?.scope === 'superadmin') {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden: Only SuperAdmin can delete SuperAdmin accounts.'
+        });
+      }
     }
 
     await User.findByIdAndDelete(user._id);

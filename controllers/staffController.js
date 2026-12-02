@@ -5,6 +5,9 @@ const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
 const { resolveTenant, isSameTenant } = require('../services/tenantResolver');
+const { isGlobalSuperAdmin, isFullAdmin, hasPermission } = require('../utils/permissionUtils');
+
+const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Helper to delete file from disk
 const deleteFileFromDisk = (relativePath) => {
@@ -212,17 +215,33 @@ const getStaffs = async (req, res) => {
   try {
     const { page = 1, limit = 10, search, department, designation, employmentType } = req.query;
     const query = {};
-    const rawTenant = req.user?.tenant || req.query.tenant || req.query.tenantId || req.headers['x-tenant-id'] || req.tenantId;
-    if (rawTenant && !req.isDemoAdmin) {
-      const resolved = await resolveTenant(rawTenant);
-      if (resolved) {
-        query.tenant = resolved.tenantId;
-      } else if (mongoose.Types.ObjectId.isValid(rawTenant)) {
-        query.tenant = new mongoose.Types.ObjectId(rawTenant);
+    const isSuper = isGlobalSuperAdmin(req.user);
+    const canViewHr = isFullAdmin(req.user) || hasPermission(req.user, 'hr', 'view');
+
+    // If caller lacks hr.view, restrict directory query strictly to their own staff record
+    if (!canViewHr) {
+      if (!req.user?.email) {
+        return res.status(403).json({ success: false, message: 'Forbidden: Missing HR view permission.' });
+      }
+      query.email = { $regex: new RegExp(`^${escapeRegex(req.user.email)}$`, 'i') };
+    }
+
+    const userTenant = req.user?.tenant?._id || req.user?.tenant;
+    if (!isSuper && userTenant) {
+      query.tenant = userTenant;
+    } else {
+      const rawTenant = req.user?.tenant || req.query.tenant || req.query.tenantId || req.headers['x-tenant-id'] || req.tenantId;
+      if (rawTenant && !isSuper) {
+        const resolved = await resolveTenant(rawTenant);
+        if (resolved) {
+          query.tenant = resolved.tenantId;
+        } else if (mongoose.Types.ObjectId.isValid(rawTenant)) {
+          query.tenant = new mongoose.Types.ObjectId(rawTenant);
+        }
       }
     }
 
-    if (search) {
+    if (search && canViewHr) {
       query.$or = [
         { fullName: { $regex: search, $options: 'i' } },
         { staffId: { $regex: search, $options: 'i' } },
@@ -279,16 +298,15 @@ const getStaffById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Staff member not found' });
     }
 
-    // Tenant isolation check (Allow SuperAdmin, Admin, or DemoAdmin to view any staff member)
-    const isSuperOrAdmin = req.isDemoAdmin ||
-      ['superadmin', 'admin', 'administrator', 'root'].includes(String(req.userRole || '').toLowerCase()) ||
-      ['superadmin', 'admin', 'administrator', 'root'].includes(String(req.user?.role?.name || req.user?.role || '').toLowerCase());
+    const isSuper = isGlobalSuperAdmin(req.user);
+    const userTenantId = req.user?.tenant ? String(req.user.tenant._id || req.user.tenant) : null;
+    if (!isSuper && userTenantId && staff.tenant && String(staff.tenant._id || staff.tenant) !== userTenantId) {
+      return res.status(403).json({ success: false, message: 'Access denied: Staff belongs to another school tenant.' });
+    }
 
-    if (!isSuperOrAdmin && req.user?.tenant) {
-      const userTenantId = String(req.user.tenant._id || req.user.tenant);
-      if (staff.tenant && String(staff.tenant._id || staff.tenant) !== userTenantId) {
-        return res.status(403).json({ success: false, message: 'Access denied: Staff belongs to another school tenant.' });
-      }
+    const isSelf = staff.email && req.user?.email && staff.email.toLowerCase() === req.user.email.toLowerCase();
+    if (!isSelf && !isFullAdmin(req.user) && !hasPermission(req.user, 'hr', 'view')) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Missing permission to view this staff record.' });
     }
 
     return res.json({
@@ -321,7 +339,8 @@ const updateStaff = async (req, res) => {
     }
 
     // Multi-tenant isolation for updates
-    if (req.user?.tenant) {
+    const isSuper = isGlobalSuperAdmin(req.user);
+    if (!isSuper && req.user?.tenant) {
       const userTenantId = String(req.user.tenant._id || req.user.tenant);
       if (staff.tenant && String(staff.tenant._id || staff.tenant) !== userTenantId) {
         if (req.file) deleteFileFromDisk(`uploads/staffPhotos/${req.file.filename}`);
@@ -329,7 +348,25 @@ const updateStaff = async (req, res) => {
       }
     }
 
+    const canEditHr = isFullAdmin(req.user) || hasPermission(req.user, 'hr', 'edit');
+    const isSelf = staff.email && req.user?.email && staff.email.toLowerCase() === req.user.email.toLowerCase();
+    if (!canEditHr && !isSelf) {
+      if (req.file) deleteFileFromDisk(`uploads/staffPhotos/${req.file.filename}`);
+      return res.status(403).json({ success: false, message: 'Forbidden: Missing HR edit permission.' });
+    }
+
     const staffData = { ...req.body };
+    if (!canEditHr) {
+      // Self-service update cannot alter role, tenant, salary, status, or staffId
+      delete staffData.role;
+      delete staffData.tenant;
+      delete staffData.tenantId;
+      delete staffData.schoolId;
+      delete staffData.staffId;
+      delete staffData.status;
+      delete staffData.basicSalary;
+      delete staffData.employmentType;
+    }
 
     // Tenant update handling
     if (staffData.tenant || staffData.tenantId || staffData.schoolId) {
@@ -356,29 +393,45 @@ const updateStaff = async (req, res) => {
       staffData.reportingManager = null;
     }
 
-    // Map role string or object to Role ObjectId
+    // Map role string or object to Role ObjectId (prevent superadmin / cross-tenant escalation)
     if (staffData.role) {
+      const Role = require('../models/Role');
+      let resolvedRole = null;
       if (typeof staffData.role === 'object' && staffData.role._id) {
-        staffData.role = staffData.role._id;
+        resolvedRole = await Role.findById(staffData.role._id);
       } else if (typeof staffData.role === 'string') {
         const trimmed = staffData.role.trim();
         if (!trimmed || trimmed === 'null' || trimmed === 'undefined') {
           delete staffData.role;
         } else if (mongoose.Types.ObjectId.isValid(trimmed)) {
-          staffData.role = new mongoose.Types.ObjectId(trimmed);
+          resolvedRole = await Role.findById(trimmed);
         } else {
-          const Role = require('../models/Role');
-          let roleDoc = await Role.findOne({
+          resolvedRole = await Role.findOne({
+            scope: { $ne: 'superadmin' },
             $or: [
               { name: trimmed },
-              { name: { $regex: new RegExp(`^${trimmed}$`, 'i') } }
+              { name: { $regex: new RegExp(`^${escapeRegex(trimmed)}$`, 'i') } }
             ]
           });
-          if (!roleDoc) {
-            roleDoc = await Role.create({ name: trimmed, description: `${trimmed} role` });
+          if (!resolvedRole) {
+            if (req.file) deleteFileFromDisk(`uploads/staffPhotos/${req.file.filename}`);
+            return res.status(400).json({ success: false, message: `Role "${trimmed}" not found.` });
           }
-          staffData.role = roleDoc._id;
         }
+      }
+      if (resolvedRole) {
+        if (resolvedRole.scope === 'superadmin' && !isSuper) {
+          if (req.file) deleteFileFromDisk(`uploads/staffPhotos/${req.file.filename}`);
+          return res.status(403).json({ success: false, message: 'Forbidden: Cannot assign a SuperAdmin role.' });
+        }
+        const userTenantId = req.user?.tenant ? String(req.user.tenant._id || req.user.tenant) : null;
+        if (!isSuper && userTenantId && resolvedRole.tenant && String(resolvedRole.tenant) !== userTenantId) {
+          if (req.file) deleteFileFromDisk(`uploads/staffPhotos/${req.file.filename}`);
+          return res.status(403).json({ success: false, message: 'Forbidden: Role belongs to another school tenant.' });
+        }
+        staffData.role = resolvedRole._id;
+      } else if (staffData.role !== undefined) {
+        delete staffData.role;
       }
     } else {
       delete staffData.role;

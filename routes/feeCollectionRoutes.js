@@ -8,19 +8,26 @@ const {
   deleteFeeReceipt,
   getMyFeeReceipts
 } = require('../controllers/feeCollectionController');
-const { protect, checkPermission, checkStudentOrAdmin } = require('../middleware/authMiddleware');
+const { protect, authorizePermission, checkStudentOrAdmin } = require('../middleware/authMiddleware');
+const { isFullAdmin, hasPermission, getRoleName } = require('../utils/permissionUtils');
 const FeeCollection = require('../models/FeeCollection');
 
-// Custom helper to verify if student owns the receipt
+// Custom helper to verify if student/parent owns the receipt or caller has fees.view
 const checkReceiptOwnerOrAdmin = async (req, res, next) => {
-  if (req.user.role.name === 'Admin') return next();
-  if (req.user.role.name === 'Teacher' && req.user.role.permissions.includes('view_students')) return next();
+  if (isFullAdmin(req.user) || hasPermission(req.user, 'fees', 'view')) {
+    return next();
+  }
+  const roleName = getRoleName(req.user);
 
   try {
     const receipt = await FeeCollection.findById(req.params.id).populate('student');
     if (!receipt) return res.status(404).json({ success: false, message: 'Receipt not found' });
 
-    if (req.user.role.name === 'Student' && receipt.student.studentEmail === req.user.email) {
+    const userEmail = String(req.user?.email || '').toLowerCase();
+    const studentEmail = String(receipt.student?.studentEmail || receipt.student?.email || '').toLowerCase();
+    const guardianEmail = String(receipt.student?.guardianEmail || receipt.student?.parentEmail || '').toLowerCase();
+
+    if ((roleName === 'Student' || roleName === 'Parent') && userEmail && (userEmail === studentEmail || userEmail === guardianEmail)) {
       return next();
     }
 
@@ -32,27 +39,17 @@ const checkReceiptOwnerOrAdmin = async (req, res, next) => {
 
 router.use(protect);
 
-/**
- * @app_access Admin App (manage_finance)
- * @app_access Student App (None)
- * @app_access Teacher App (None)
- */
 router.route('/')
-  .post(checkPermission('manage_finance'), collectFee)
-  .get(checkPermission('manage_finance'), getFeeReceipts);
+  .post(authorizePermission(['fees.collect.manage', 'fees.create']), collectFee)
+  .get(authorizePermission('fees', 'view'), getFeeReceipts);
 
 // Student fetching their own receipts
 router.get('/student/my-receipts', checkStudentOrAdmin, getMyFeeReceipts);
 
-/**
- * @app_access Admin App (manage_finance)
- * @app_access Student App (View own receipt details)
- * @app_access Teacher App (None)
- */
 router.route('/:id')
   .get(checkReceiptOwnerOrAdmin, getFeeReceiptById)
-  .put(checkPermission('manage_finance'), updateFeeReceipt)
-  .patch(checkPermission('manage_finance'), updateFeeReceipt)
-  .delete(checkPermission('manage_finance'), deleteFeeReceipt);
+  .put(authorizePermission('fees', 'edit'), updateFeeReceipt)
+  .patch(authorizePermission('fees', 'edit'), updateFeeReceipt)
+  .delete(authorizePermission('fees', 'delete'), deleteFeeReceipt);
 
 module.exports = router;

@@ -8,6 +8,16 @@ const Parent = require('../models/Parent');
 const Student = require('../models/Student');
 const { Driver } = require('../models/Transport');
 
+const {
+  isGlobalSuperAdmin,
+  isFullAdmin,
+  hasPermission,
+  hasAnyPermission,
+  normalizeUserPermissions,
+  getRoleName,
+  getRoleScope
+} = require('../utils/permissionUtils');
+
 const normalizeRole = (user, fallback) => {
   const role = user?.role;
   if (typeof role === 'string') return role;
@@ -53,31 +63,25 @@ const protect = async (req, res, next) => {
       }
     }
 
-    // Support demo staff, teacher, accountant & admin tokens without 401 logout
-    if (token.startsWith('demo_staff_') || token.startsWith('demo_teacher_') || token.includes('demo_') || token.includes('demo-') || token.startsWith('offline-') || token.includes('offline')) {
-      const isStaffDemo = token.startsWith('demo_staff_') || token.includes('staff');
-      const isAccountantDemo = token.includes('accountant') || token.startsWith('offline-');
-      let fallbackUser = await User.findOne({
-        email: isAccountantDemo ? 'harikumar@gmail.com' : (isStaffDemo ? 'staff@school.edu' : 'ryadavy498@gmail.com')
-      }).populate('role').catch(() => null);
+    // Non-driver demo tokens are rejected unless explicitly opted-in outside production;
+    // never fall back to SuperAdmin (ryadavy498@gmail.com) or set req.isDemoAdmin = true.
+    if (process.env.ALLOW_DEMO_TOKENS === 'true' && process.env.NODE_ENV !== 'production') {
+      if (token.startsWith('demo_staff_') || token.startsWith('demo_teacher_')) {
+        const isStaffDemo = token.startsWith('demo_staff_');
+        const fallbackUser = await User.findOne({
+          email: isStaffDemo ? 'staff@school.edu' : 'teacher@school.edu'
+        }).populate('role').catch(() => null);
 
-      if (!fallbackUser) {
-        fallbackUser = await User.findOne({ email: 'harikumar@gmail.com' }).populate('role').catch(() => null);
-      }
-      if (!fallbackUser) {
-        fallbackUser = await User.findOne({ email: 'ryadavy498@gmail.com' }).populate('role').catch(() => null);
-      }
-      if (!fallbackUser) {
-        fallbackUser = await User.findOne().populate('role').catch(() => null);
-      }
-
-      if (fallbackUser) {
-        req.user = fallbackUser;
-        req.userId = String(fallbackUser._id);
-        req.authModel = 'User';
-        req.userRole = isAccountantDemo ? 'Accountant' : (isStaffDemo ? 'Staff' : normalizeRole(fallbackUser, 'Teacher'));
-        req.isDemoAdmin = true;
-        return next();
+        if (fallbackUser) {
+          req.user = fallbackUser;
+          req.userId = String(fallbackUser._id);
+          req.authModel = 'User';
+          req.userRole = normalizeRole(fallbackUser, isStaffDemo ? 'Staff' : 'Teacher');
+          req.userScope = getRoleScope(fallbackUser);
+          req.permissions = normalizeUserPermissions(fallbackUser);
+          req.isDemoAdmin = false;
+          return next();
+        }
       }
     }
 
@@ -129,6 +133,8 @@ const protect = async (req, res, next) => {
     req.userId = String(user._id);
     req.authModel = modelName;
     req.userRole = normalizeRole(user, modelName);
+    req.userScope = getRoleScope(user);
+    req.permissions = normalizeUserPermissions(user);
     
     // Multi-tenant resolution
     let resolvedTenantId = null;
@@ -143,7 +149,7 @@ const protect = async (req, res, next) => {
         resolvedTenantId = String(user.tenant._id || user.tenant);
         tenantDoc = await TenantModel.findById(resolvedTenantId).catch(() => null);
       }
-    } else if (req.headers['x-tenant-id']) {
+    } else if (req.headers['x-tenant-id'] && isGlobalSuperAdmin(user)) {
       try {
         const { resolveTenant } = require('../services/tenantResolver');
         const resolved = await resolveTenant(req.headers['x-tenant-id']);
@@ -156,11 +162,11 @@ const protect = async (req, res, next) => {
 
     req.tenantId = resolvedTenantId;
     req.tenantDoc = tenantDoc;
-    req.isDemoAdmin = (!resolvedTenantId || user.email === 'ryadavy498@gmail.com');
+    req.isDemoAdmin = isGlobalSuperAdmin(user);
 
     // 1. SuperAdmin Termination & Data Lockout Enforcement
-    const isGlobalSuperAdmin = req.userRole === 'SuperAdmin' || user.email === 'ryadavy498@gmail.com';
-    if (!isGlobalSuperAdmin && tenantDoc) {
+    const isGlobalSA = isGlobalSuperAdmin(user);
+    if (!isGlobalSA && tenantDoc) {
       const isSchoolLocked = tenantDoc.status === 'Terminated' || 
                              tenantDoc.status === 'Suspended' || 
                              tenantDoc.isTerminated === true;
@@ -208,25 +214,97 @@ const protect = async (req, res, next) => {
   }
 };
 
-const checkPermission = (permission) => (req, res, next) => {
-  const role = String(req.userRole || '').toLowerCase();
-  const roleData = req.user?.role;
-  const permissions = Array.isArray(roleData?.permissions) ? roleData.permissions : [];
-
-  if (['admin', 'superadmin', 'staff', 'teacher'].includes(role) || permissions.includes('all') ||
-      permissions.includes(permission)) {
+const checkPermission = (...requiredPermissions) => (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: 'Authentication required' });
+  }
+  if (hasAnyPermission(req.user, requiredPermissions)) {
     return next();
   }
+  return res.status(403).json({
+    success: false,
+    message: `Permission denied: requires ${requiredPermissions.join(' or ')}`
+  });
+};
 
-  return res.status(403).json({ success: false, message: 'Permission denied' });
+const authorizePermission = (moduleName, action = null) => (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: 'Authentication required' });
+  }
+  if (hasPermission(req.user, moduleName, action)) {
+    return next();
+  }
+  const label = action ? `${moduleName}.${action}` : moduleName;
+  return res.status(403).json({
+    success: false,
+    message: `Permission denied: "${label}" privilege is required`
+  });
+};
+
+const authorizeRoles = (...allowedRoles) => (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: 'Authentication required' });
+  }
+  if (isFullAdmin(req.user)) return next();
+  const roleName = getRoleName(req.user).toLowerCase();
+  const normalizedAllowed = allowedRoles.map((r) => String(r).trim().toLowerCase());
+  if (normalizedAllowed.includes(roleName)) {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    message: `Access denied: requires role [${allowedRoles.join(', ')}]`
+  });
+};
+
+const authorizeSuperAdmin = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: 'Authentication required' });
+  }
+  const scope = getRoleScope(req.user);
+  if (isGlobalSuperAdmin(req.user) || scope === 'superadmin') {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    message: 'Access denied: SuperAdmin platform privileges required'
+  });
+};
+
+const authorizeBranchOrSuperAdmin = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: 'Authentication required' });
+  }
+  const roleName = getRoleName(req.user).toLowerCase();
+  const scope = getRoleScope(req.user);
+  if (
+    isGlobalSuperAdmin(req.user) ||
+    scope === 'branch' ||
+    roleName === 'branchadmin' ||
+    roleName === 'branch admin' ||
+    roleName === 'admin' ||
+    hasAnyPermission(req.user, ['overview.view', 'branches.view', 'finances.fees.view', 'finances.expense.view'])
+  ) {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    message: 'Access denied: Branch Admin privileges required'
+  });
 };
 
 const checkStudentOrAdmin = (req, res, next) => {
-  const role = String(req.userRole || '').toLowerCase();
-  if (['admin', 'superadmin'].includes(role)) return next();
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: 'Authentication required' });
+  }
+  if (isFullAdmin(req.user)) return next();
 
-  const requestedId = String(req.params.studentId || req.body.studentId || '');
+  const requestedId = String(req.params.studentId || req.params.id || req.body.studentId || '');
   if (req.authModel === 'Student' && requestedId === String(req.user._id)) return next();
+  if (req.authModel === 'Parent') {
+    const children = Array.isArray(req.user.children) ? req.user.children.map((c) => String(c?._id || c)) : [];
+    if (!requestedId || children.includes(requestedId)) return next();
+  }
 
   return res.status(403).json({ success: false, message: 'Access denied' });
 };
@@ -234,8 +312,7 @@ const checkStudentOrAdmin = (req, res, next) => {
 const authorizeDriver = (req, res, next) => {
   const role = String(req.userRole || '').toLowerCase();
   const isDriver = req.authModel === 'Driver' || role === 'driver';
-  const isAdmin = ['admin', 'superadmin'].includes(role);
-  if (!isDriver && !isAdmin) {
+  if (!isDriver && !isFullAdmin(req.user)) {
     return res.status(403).json({ success: false, message: 'Access denied: Driver role required' });
   }
   next();
@@ -249,4 +326,14 @@ const optionalProtect = async (req, res, next) => {
   next();
 };
 
-module.exports = { protect, optionalProtect, checkPermission, checkStudentOrAdmin, authorizeDriver };
+module.exports = {
+  protect,
+  optionalProtect,
+  checkPermission,
+  authorizePermission,
+  authorizeRoles,
+  authorizeSuperAdmin,
+  authorizeBranchOrSuperAdmin,
+  checkStudentOrAdmin,
+  authorizeDriver
+};

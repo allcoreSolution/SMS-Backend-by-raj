@@ -6,16 +6,16 @@ const {
   updateExpenseHead,
   deleteExpenseHead
 } = require('../controllers/expenseHeadController');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, authorizePermission } = require('../middleware/authMiddleware');
 
 router.use(protect);
 
 router.route('/')
-  .get(getExpenseHeads)
-  .post(createExpenseHead);
+  .get(authorizePermission('accounts', 'view'), getExpenseHeads)
+  .post(authorizePermission('accounts', 'create'), createExpenseHead);
 
 router.route('/:id')
-  .put(updateExpenseHead)
-  .delete(deleteExpenseHead);
+  .put(authorizePermission('accounts', 'edit'), updateExpenseHead)
+  .delete(authorizePermission('accounts', 'delete'), deleteExpenseHead);
 
 module.exports = router;

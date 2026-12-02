@@ -7,19 +7,18 @@ const {
   updateFeeType,
   deleteFeeType
 } = require('../controllers/feeTypeController');
-const { protect, checkPermission } = require('../middleware/authMiddleware');
+const { protect, authorizePermission } = require('../middleware/authMiddleware');
 
 router.use(protect);
-router.use(checkPermission('manage_finance'));
 
 router.route('/')
-  .post(createFeeType)
-  .get(getFeeTypes);
+  .post(authorizePermission('fees', 'create'), createFeeType)
+  .get(authorizePermission('fees', 'view'), getFeeTypes);
 
 router.route('/:id')
-  .get(getFeeTypeById)
-  .put(updateFeeType)
-  .patch(updateFeeType)
-  .delete(deleteFeeType);
+  .get(authorizePermission('fees', 'view'), getFeeTypeById)
+  .put(authorizePermission('fees', 'edit'), updateFeeType)
+  .patch(authorizePermission('fees', 'edit'), updateFeeType)
+  .delete(authorizePermission('fees', 'delete'), deleteFeeType);
 
 module.exports = router;

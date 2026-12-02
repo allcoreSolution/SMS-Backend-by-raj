@@ -8,20 +8,20 @@ const {
   deleteStaff
 } = require('../controllers/staffController');
 const { uploadStaffPhoto } = require('../middleware/uploadMiddleware');
-const { optionalProtect } = require('../middleware/authMiddleware');
+const { protect, authorizePermission } = require('../middleware/authMiddleware');
 
-// Attach optionalProtect so token/user context is available when provided
-router.use(optionalProtect);
+// Staff management routes require authentication
+router.use(protect);
 
-// Staff CRUD operations
+// Staff CRUD operations (GET allows self-lookup inside controller; mutations enforce HR permissions)
 router.route('/')
-  .post(uploadStaffPhoto, createStaff)
+  .post(authorizePermission('hr', 'create'), uploadStaffPhoto, createStaff)
   .get(getStaffs);
 
 router.route('/:id')
   .get(getStaffById)
   .put(uploadStaffPhoto, updateStaff)
   .patch(uploadStaffPhoto, updateStaff)
-  .delete(deleteStaff);
+  .delete(authorizePermission('hr', 'delete'), deleteStaff);
 
 module.exports = router;

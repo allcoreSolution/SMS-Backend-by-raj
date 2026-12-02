@@ -3,6 +3,10 @@ const router = express.Router();
 const superAdminController = require('../controllers/superAdminController');
 const templateController = require('../controllers/templateController');
 const landingPageController = require('../controllers/landingPageController');
+const { protect, authorizeSuperAdmin } = require('../middleware/authMiddleware');
+
+// Protect ALL SuperAdmin routes against unauthorized / campus-level access
+router.use(protect, authorizeSuperAdmin);
 
 // Landing Page Visual Builder & Presets (Multischool Parity)
 router.get('/landing-page/sections', landingPageController.getSections);

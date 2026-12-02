@@ -7,13 +7,13 @@ const {
   deleteExpense 
 } = require('../controllers/expenseController');
 const { uploadAttachment } = require('../middleware/uploadMiddleware');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, authorizePermission } = require('../middleware/authMiddleware');
 
 router.use(protect);
 
-router.post('/', uploadAttachment, addExpense);
-router.get('/', getExpenses);
-router.put('/:id', updateExpense);
-router.delete('/:id', deleteExpense);
+router.post('/', authorizePermission('accounts', 'create'), uploadAttachment, addExpense);
+router.get('/', authorizePermission('accounts', 'view'), getExpenses);
+router.put('/:id', authorizePermission('accounts', 'edit'), updateExpense);
+router.delete('/:id', authorizePermission('accounts', 'delete'), deleteExpense);
 
 module.exports = router;

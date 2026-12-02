@@ -106,8 +106,20 @@ const generateToken = (id) => {
 // @access  Public (or restricted in production to Admin)
 const register = async (req, res) => {
   const { username, email, password, roleName } = req.body;
+  const { isFullAdmin } = require('../utils/permissionUtils');
 
   try {
+    // Prevent unauthenticated privilege escalation to Admin / SuperAdmin (whether sent as roleName or role)
+    const requestedRole = String(roleName || req.body.role || 'Teacher').trim();
+    if (['superadmin', 'super admin', 'admin'].includes(requestedRole.toLowerCase())) {
+      if (!req.user || !isFullAdmin(req.user)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden: Creating Admin or SuperAdmin accounts requires elevated authorization.'
+        });
+      }
+    }
+
     // Check if user exists
     const userExists = await User.findOne({ $or: [{ email }, { username }] });
     if (userExists) {
@@ -115,7 +127,7 @@ const register = async (req, res) => {
     }
 
     // Find the role (case-insensitive) or auto-create it if it doesn't exist
-    const selectedRoleName = (roleName || 'Teacher').trim();
+    const selectedRoleName = requestedRole || 'Teacher';
     const escapedRole = selectedRoleName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     let role = await Role.findOne({ name: new RegExp(`^${escapedRole}$`, 'i') });
     if (!role) {

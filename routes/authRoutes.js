@@ -14,10 +14,10 @@ const {
   getActiveDriversList
 } = require('../controllers/authController');
 const { verifyQR } = require('../controllers/driverController');
-const { protect, checkPermission } = require('../middleware/authMiddleware');
+const { protect, optionalProtect, checkPermission } = require('../middleware/authMiddleware');
 
-// Public routes
-router.post('/register', register);
+// Public / Auth routes
+router.post('/register', optionalProtect, register);
 router.post('/login', login);
 router.get('/me', protect, getMe);
 router.get('/drivers', getActiveDriversList);
@@ -30,7 +30,7 @@ router.post('/verify-otp', verifyOtp);
 router.post('/reset-password', resetPassword);
 
 // Roles management
-router.post('/roles', createRole);
-router.get('/roles', getRoles);
+router.post('/roles', protect, checkPermission('settings.roles.manage', 'roles.manage', 'manage_roles', 'hr.staff.manage', 'hr'), createRole);
+router.get('/roles', protect, getRoles);
 
 module.exports = router;

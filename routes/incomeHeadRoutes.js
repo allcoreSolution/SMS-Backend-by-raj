@@ -6,16 +6,16 @@ const {
   updateIncomeHead,
   deleteIncomeHead
 } = require('../controllers/incomeHeadController');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, authorizePermission } = require('../middleware/authMiddleware');
 
 router.use(protect);
 
 router.route('/')
-  .get(getIncomeHeads)
-  .post(createIncomeHead);
+  .get(authorizePermission('accounts', 'view'), getIncomeHeads)
+  .post(authorizePermission('accounts', 'create'), createIncomeHead);
 
 router.route('/:id')
-  .put(updateIncomeHead)
-  .delete(deleteIncomeHead);
+  .put(authorizePermission('accounts', 'edit'), updateIncomeHead)
+  .delete(authorizePermission('accounts', 'delete'), deleteIncomeHead);
 
 module.exports = router;

@@ -13,6 +13,9 @@ const {
   deleteTeacherTimetableSlot
 } = require('../controllers/teacherController');
 const { applyLeave } = require('../controllers/leaveController');
+const { protect } = require('../middleware/authMiddleware');
+
+router.use(protect);
 
 // Teacher Dashboard endpoints
 router.get('/dashboard', getTeacherDashboard);

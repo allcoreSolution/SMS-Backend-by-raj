@@ -13,6 +13,9 @@ const {
   getBranchLoginLogs,
   getBranchTemplates
 } = require('../controllers/branchController');
+const { protect, authorizeBranchOrSuperAdmin } = require('../middleware/authMiddleware');
+
+router.use(protect, authorizeBranchOrSuperAdmin);
 
 router.get('/dashboard-stats', getBranchDashboardStats);
 router.get('/collections', getBranchCollections);

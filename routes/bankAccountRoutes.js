@@ -6,16 +6,16 @@ const {
   updateBankAccount,
   deleteBankAccount
 } = require('../controllers/bankAccountController');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, authorizePermission } = require('../middleware/authMiddleware');
 
 router.use(protect);
 
 router.route('/')
-  .get(getBankAccounts)
-  .post(createBankAccount);
+  .get(authorizePermission('accounts', 'view'), getBankAccounts)
+  .post(authorizePermission('accounts', 'create'), createBankAccount);
 
 router.route('/:id')
-  .put(updateBankAccount)
-  .delete(deleteBankAccount);
+  .put(authorizePermission('accounts', 'edit'), updateBankAccount)
+  .delete(authorizePermission('accounts', 'delete'), deleteBankAccount);
 
 module.exports = router;

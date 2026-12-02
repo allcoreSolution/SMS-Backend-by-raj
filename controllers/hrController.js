@@ -13,6 +13,13 @@ const {
 const Staff = require('../models/Staff');
 const Leave = require('../models/Leave');
 const Payroll = require('../models/Payroll');
+const { isFullAdmin, hasPermission } = require('../utils/permissionUtils');
+
+async function findSelfStaff(user) {
+  if (!user?.email) return null;
+  const escaped = String(user.email).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return Staff.findOne({ email: { $regex: new RegExp(`^${escaped}$`, 'i') } }).select('_id staffId fullName');
+}
 
 // ======================== DASHBOARD STATS ========================
 exports.getHRDashboardStats = async (req, res, next) => {
@@ -220,6 +227,16 @@ exports.getLeaves = async (req, res, next) => {
     if (status && status !== 'All') query.status = status;
     if (applicantType && applicantType !== 'All') query.applicantType = applicantType;
 
+    const canViewAllHr = isFullAdmin(req.user) || hasPermission(req.user, 'hr', 'view') || hasPermission(req.user, 'leaves', 'view');
+    if (!canViewAllHr) {
+      const selfStaff = await findSelfStaff(req.user);
+      if (selfStaff) {
+        query.staffId = selfStaff._id;
+      } else {
+        return res.status(200).json({ success: true, count: 0, data: [] });
+      }
+    }
+
     const leaves = await Leave.find(query)
       .populate('staffId', 'fullName staffId designation department phone')
       .populate('studentId', 'firstName lastName rollNumber')
@@ -231,7 +248,20 @@ exports.getLeaves = async (req, res, next) => {
 
 exports.applyLeave = async (req, res, next) => {
   try {
-    const leave = await Leave.create(req.body);
+    const payload = { ...req.body };
+    const canManageHr = isFullAdmin(req.user) || hasPermission(req.user, 'hr', 'create') || hasPermission(req.user, 'leaves', 'approve');
+    if (!canManageHr) {
+      const selfStaff = await findSelfStaff(req.user);
+      if (selfStaff) {
+        if (payload.staffId && String(payload.staffId) !== String(selfStaff._id)) {
+          return res.status(403).json({ success: false, message: 'Forbidden: You can only apply leave for yourself.' });
+        }
+        payload.staffId = selfStaff._id;
+      }
+      // Prevent applicants from self-approving via POST body
+      payload.status = 'Pending';
+    }
+    const leave = await Leave.create(payload);
     res.status(201).json({ success: true, data: leave });
   } catch (error) { next(error); }
 };
@@ -350,6 +380,21 @@ exports.getStaffLoans = async (req, res, next) => {
     if (employeeCode) query.employeeCode = employeeCode;
     if (staffName) query.staffName = new RegExp(staffName, 'i');
     if (type && type !== 'All') query.type = type;
+
+    const canViewAllHr = isFullAdmin(req.user) || hasPermission(req.user, 'hr', 'view') || hasPermission(req.user, 'payroll', 'view');
+    if (!canViewAllHr) {
+      const selfStaff = await findSelfStaff(req.user);
+      if (selfStaff) {
+        query.staff = selfStaff._id;
+      } else {
+        return res.status(200).json({
+          success: true,
+          count: 0,
+          data: [],
+          stats: { activeLoanAmount: 0, remainingBalance: 0, monthlyEmiDeduction: 0 }
+        });
+      }
+    }
 
     const loans = await StaffLoan.find(query).populate('staff', 'fullName staffId designation').sort({ createdAt: -1 });
 
