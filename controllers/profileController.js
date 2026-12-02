@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const Staff = require('../models/Staff');
 
 // Helper to get client IP and device info
 const getClientMeta = (req) => {
@@ -15,20 +16,67 @@ const getClientMeta = (req) => {
 // @access  Private
 exports.getProfile = async (req, res) => {
   try {
-    const user = await User.findById(req.user._id)
-      .populate('role')
-      .populate('tenant');
+    let user = null;
+    if (req.authModel !== 'Staff') {
+      user = await User.findById(req.user._id)
+        .populate('role')
+        .populate('tenant');
+    }
 
     if (!user) {
+      const staff = await Staff.findById(req.user._id)
+        .populate('role')
+        .populate('tenant');
+      if (staff) {
+        const parts = (staff.fullName || 'Staff Member').trim().split(/\s+/);
+        return res.status(200).json({
+          success: true,
+          data: {
+            _id: staff._id,
+            username: staff.staffId || staff.email,
+            email: staff.email,
+            firstName: parts[0] || 'Staff',
+            lastName: parts.slice(1).join(' ') || '',
+            phone: staff.phone || staff.tenant?.phone || '',
+            avatar: staff.photo || '',
+            bio: '',
+            designation: staff.designation || 'Staff Member',
+            department: staff.department || 'Administration',
+            address: staff.address || staff.tenant?.address || '',
+            city: staff.tenant?.city || '',
+            state: staff.tenant?.state || '',
+            postalCode: staff.tenant?.postalCode || '',
+            country: staff.tenant?.country || 'India',
+            role: staff.role?.name || 'Staff',
+            roleDetails: staff.role || null,
+            tenant: staff.tenant || null,
+            twoFactorEnabled: false,
+            preferences: {
+              systemAlerts: true,
+              securityAlerts: true,
+              dailySummaries: false,
+              whatsappAlerts: true,
+              supportTickets: true,
+              newAdmissions: false,
+              language: 'en',
+              theme: 'light'
+            },
+            activityLog: [],
+            createdAt: staff.createdAt,
+            updatedAt: staff.updatedAt
+          }
+        });
+      }
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    // If initial seed fields are missing, populate sensible defaults
+    // If initial seed fields are missing, populate sensible defaults from tenant / username
     let modified = false;
     if (!user.firstName && !user.lastName) {
-      const parts = (user.username || 'Admin User').replace(/[._-]/g, ' ').split(' ');
-      user.firstName = parts[0] ? parts[0].charAt(0).toUpperCase() + parts[0].slice(1) : 'Admin';
-      user.lastName = parts[1] ? parts[1].charAt(0).toUpperCase() + parts[1].slice(1) : (user.role?.name || 'Administrator');
+      const seedName = user.tenant?.adminName || user.username || 'School Admin';
+      const parts = seedName.replace(/[._@-]/g, ' ').split(/\s+/).filter(Boolean);
+      user.firstName = parts[0] ? parts[0].charAt(0).toUpperCase() + parts[0].slice(1) : 'School';
+      user.lastName = parts[1] ? parts[1].charAt(0).toUpperCase() + parts[1].slice(1) : (user.role?.name || 'Admin');
       modified = true;
     }
 
@@ -64,16 +112,16 @@ exports.getProfile = async (req, res) => {
         email: user.email,
         firstName: user.firstName,
         lastName: user.lastName,
-        phone: user.phone || '+91 9876543210',
+        phone: user.phone || user.tenant?.phone || '',
         avatar: user.avatar || '',
         bio: user.bio || '',
-        designation: user.designation || 'System Administrator',
-        department: user.department || 'Management / IT',
-        address: user.address || 'Block C, Tech Park, Vasant Kunj',
-        city: user.city || 'New Delhi',
-        state: user.state || 'Delhi',
-        postalCode: user.postalCode || '110070',
-        country: user.country || 'India',
+        designation: user.designation || (user.role?.name === 'Admin' ? 'Head of Institution / Principal' : 'Administrator'),
+        department: user.department || 'Administration',
+        address: user.address || user.tenant?.address || '',
+        city: user.city || user.tenant?.city || '',
+        state: user.state || user.tenant?.state || '',
+        postalCode: user.postalCode || user.tenant?.postalCode || '',
+        country: user.country || user.tenant?.country || 'India',
         role: user.role?.name || 'Admin',
         roleDetails: user.role,
         tenant: user.tenant,

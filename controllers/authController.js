@@ -303,9 +303,14 @@ const login = async (req, res) => {
       }
     }
 
-    // Check for general User
+    // Check for general User (case-insensitive email & username match)
+    const escapedIdentifier = identifier ? identifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
     const user = identifier ? await User.findOne({
-      $or: [{ email: identifier }, { username: identifier }]
+      $or: [
+        { email: identifier.toLowerCase() },
+        { email: { $regex: new RegExp(`^${escapedIdentifier}$`, 'i') } },
+        { username: { $regex: new RegExp(`^${escapedIdentifier}$`, 'i') } }
+      ]
     }).populate('role').populate('tenant').select('+password') : null;
 
         if (!user) {

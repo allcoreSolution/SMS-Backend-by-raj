@@ -31,24 +31,49 @@ exports.registerTenant = async (req, res) => {
     
     // Auto-create Admin user for this school
     try {
-      let adminRole = await Role.findOne({ name: 'Admin' });
+      let adminRole = await Role.findOne({ name: 'Admin', scope: 'school' }) || await Role.findOne({ name: 'Admin' });
       if (!adminRole) {
-         adminRole = await Role.create({ name: 'Admin', permissions: ['all'] });
+        adminRole = await Role.create({ name: 'Admin', scope: 'school', permissions: ['all'] });
       }
       
-      const adminEmail = req.body.adminEmail || req.body.email;
+      const adminEmail = (req.body.adminEmail || req.body.email || '').trim().toLowerCase();
       const adminPwd = req.body.adminPassword || 'admin123';
-      let user = await User.findOne({ email: adminEmail });
+      const fullAdminName = (req.body.adminName || tenant.adminName || tenant.schoolName || 'School Admin').trim();
+      const nameParts = fullAdminName.split(/\s+/).filter(Boolean);
+      const firstName = nameParts[0] || 'School';
+      const lastName = nameParts.slice(1).join(' ') || 'Admin';
+
+      let user = adminEmail ? await User.findOne({ email: adminEmail }) : null;
       if (user) {
         user.tenant = tenant._id;
         user.role = adminRole._id;
         user.password = adminPwd;
+        user.firstName = firstName;
+        user.lastName = lastName;
+        if (tenant.phone) user.phone = tenant.phone;
+        if (tenant.address) user.address = tenant.address;
+        if (tenant.city) user.city = tenant.city;
+        if (tenant.state) user.state = tenant.state;
+        if (tenant.postalCode) user.postalCode = tenant.postalCode;
+        if (tenant.country) user.country = tenant.country;
+        user.designation = user.designation || 'Head of Institution / Principal';
+        user.department = user.department || 'Administration';
         await user.save();
-      } else {
+      } else if (adminEmail) {
         user = new User({
           username: adminEmail,
           email: adminEmail,
           password: adminPwd,
+          firstName,
+          lastName,
+          phone: tenant.phone || '',
+          address: tenant.address || '',
+          city: tenant.city || '',
+          state: tenant.state || '',
+          postalCode: tenant.postalCode || '',
+          country: tenant.country || 'India',
+          designation: 'Head of Institution / Principal',
+          department: 'Administration',
           role: adminRole._id,
           tenant: tenant._id,
         });
